@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>교환·반품 접수 대시보드</title>
+<style>
+*{box-sizing:border-box}
+body{font:14px/1.5 "Malgun Gothic",system-ui,sans-serif;margin:0;background:#f4f6fa;color:#1d2330}
+main{max-width:1400px;margin:0 auto;padding:18px}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap}h1{font-size:20px;margin:0;margin-right:auto}
+input,select,textarea{font:inherit;padding:6px 8px;border:1px solid #c3cad6;border-radius:6px;background:#fff}
+button{font:inherit;font-weight:700;background:#1f5eff;color:#fff;border:0;border-radius:8px;padding:7px 14px;cursor:pointer}
+button.sub{background:#e8ecf5;color:#1d2330;padding:4px 10px}
+.card{background:#fff;border:1px solid #dde2ec;border-radius:12px;padding:14px 16px;margin-top:12px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:12px}
+.tile{background:#fff;border:1px solid #dde2ec;border-radius:12px;padding:12px 16px;cursor:pointer;text-align:left;color:inherit;font-weight:400}
+.tile.on{border:2px solid #1f5eff}.tile b{display:block;font-size:28px;line-height:1.2}
+.bars{display:grid;grid-template-columns:110px 1fr 50px;gap:4px 10px;align-items:center}.bar{height:12px;background:#1f5eff;border-radius:4px}
+summary{font-weight:700;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px 12px;margin-top:10px}
+label{display:flex;flex-direction:column;font-size:12px;font-weight:700}
+textarea{width:100%;height:90px;margin:8px 0}
+.wrap{overflow:auto;max-height:62vh}
+table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px}
+td,th{border-bottom:1px solid #e3e7ef;padding:5px 8px;text-align:left;white-space:nowrap}
+th{position:sticky;top:0;background:#eef1f7}
+td[data-k]{cursor:copy}td[data-k]:hover{background:#e3ecff}
+td.long{max-width:260px;overflow:hidden;text-overflow:ellipsis}
+#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1d2330;color:#fff;border-radius:8px;padding:8px 16px;display:none;max-width:80vw}
+a.dl{display:inline-block;margin:8px 14px 0 0;font-weight:700}
+.warn{color:#b00020;font-weight:700}
+</style>
+<main>
+<header><h1>교환·반품 접수 대시보드</h1>
+<label style="flex-direction:row;gap:6px;align-items:center">월 <select id="month"></select></label>
+<button id="excel">이 달 양식 엑셀 3개 만들기</button></header>
+<div id="links"></div>
+<div class="tiles" id="tiles"></div>
+<details class="card"><summary>쇼핑몰별 건수</summary><div class="bars" id="bars" style="margin-top:10px"></div></details>
+
+<details class="card" id="addbox" open><summary id="title">접수 등록</summary>
+<form id="f"><div class="grid" id="fields"></div>
+<p><button id="save">접수 저장</button> <button type="button" class="sub" id="cancel" hidden>수정 취소</button></p></form></details>
+
+<details class="card"><summary>여러 줄 붙여넣기 (구글 시트에서 복사한 접수내역)</summary>
+<textarea id="paste" placeholder="구글 시트의 접수내역에서 A열(접수일자)부터 줄을 선택해 복사(Ctrl+C)한 뒤 여기에 붙여넣기(Ctrl+V)"></textarea>
+<button id="import">목록에 추가</button></details>
+
+<div class="card">
+<header><b id="count" style="margin-right:auto"></b><input id="q" placeholder="이름, 주문번호, 송장번호 검색" size="30">
+<button class="sub" id="copyall">보이는 목록 전체 복사</button></header>
+<p style="margin:6px 0;font-size:12px">칸을 누르면 그 내용이 복사됩니다. <b>줄복사</b>는 접수내역 순서 그대로 복사해서 시트에 붙여넣을 수 있습니다.</p>
+<div class="wrap"><table id="list"></table></div></div>
+
+<div class="card"><b>백업</b> · 기록은 이 컴퓨터의 이 브라우저에만 저장됩니다. 하루 한 번 백업 파일을 받아 두세요.
+<p style="margin:8px 0 0"><button class="sub" id="backup">백업 파일 저장</button> <label class="sub" style="display:inline">백업에서 불러오기 <input type="file" id="restore" accept=".json"></label> <span id="last"></span></p></div>
+</main>
+<div id="toast"></div>
+<script>/*JSZIP*/</script>
+<script>/*CORE*/</script>
+<script>
+const TEMPLATES = /*TEMPLATES*/null;
+const KEY = 'exchange-return-dashboard-v1';
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// 앞의 16개는 구글 시트 "접수내역"의 열 순서
+const SHEET = [['date', '접수일자'], ['staff', '접수자'], ['mall', '쇼핑몰'], ['name', '수령인명'], ['product', '상품명'], ['qty', '수량'],
+  ['order', '주문번호'], ['ship', '원송장번호'], ['back', '반송장번호'], ['cs', 'CS종류'], ['reason', '사유'], ['fee', '배송비'],
+  ['checked', '검수여부'], ['registered', '반품등록'], ['handler', '최종처리자'], ['memo', '특이사항']];
+// 양식 엑셀에만 쓰는 칸. 비워 두면 사유와 배송비를 보고 자동으로 정한다
+const EXTRA = [['fault', '귀책사유'], ['pay', '결제방식'], ['note', '양식 특이사항'], ['amount', '계좌이체'], ['depositor', '입금자명'], ['paidOn', '입금일'], ['itemOrder', '상품주문번호']];
+const OPTIONS = { cs: ['변심반품', '변심교환', '불량반품', '불량교환', '오배송', '심의'], fee: ['고객', '판매자', '생략'],
+  fault: ['', '구매자', '판매자'], pay: ['', '사이트결제', '계좌입금', '차감', '동봉', '생략'] };
+const MALLS = ['갓쿠팡', '갓네이버', '갓지마켓', '갓옥션', '갓11번가', '엠티쿠팡', '엠티네이버', '엠티지마켓', '엠티옥션', '피파네이버', '에이블리', '무신사', 'FFM', '롯데온', '토스쇼핑', '이지웰', '베네피아', '카카오톡 스토어'];
+const COLS = ['date', 'staff', 'mall', 'name', 'product', 'qty', 'order', 'ship', 'back', 'cs', 'reason', 'fee'];
+const LABEL = Object.fromEntries([...SHEET, ...EXTRA]);
+
+let records = [], editing = null, filter = 'all';
+try { records = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { alert('저장된 기록을 읽지 못했습니다. 새로 저장하기 전에 백업 파일을 확인하세요.'); }
+const toast = m => { $('toast').textContent = m; $('toast').style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => { $('toast').style.display = 'none'; }, 2600); };
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(records)); }
+  catch (e) { alert('자동 저장에 실패했습니다. 지금 "백업 파일 저장"을 눌러 주세요.'); }
+  $('links').innerHTML = '';
+}
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function isoDate(v) {
+  const s = clean(v); if (!s) return '';
+  let m = s.match(/^(\d{4})\D+(\d{1,2})\D+(\d{1,2})/) || s.match(/^(\d{2})(\d{2})(\d{2})$/);
+  let y, mo, d;
+  if (m) [, y, mo, d] = m.map(Number); else {
+    m = s.match(/^(\d{1,2})\s*[\/.\-월]\s*(\d{1,2})/); if (!m) return '';
+    [, mo, d] = m.map(Number); const now = new Date(); y = mo > now.getMonth() + 1 ? now.getFullYear() - 1 : now.getFullYear();
+  }
+  if (y < 100) y += 2000;
+  return mo >= 1 && mo <= 12 && d >= 1 && d <= 31 ? `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}` : '';
+}
+const monthOf = r => r.date.slice(0, 7);
+const inMonth = () => records.filter(r => !$('month').value || monthOf(r) === $('month').value);
+const FILTERS = [['all', '접수', () => true], ['ret', '반품', r => !r.cs.includes('교환') && r.cs !== '심의'], ['exc', '교환', r => r.cs.includes('교환')],
+  ['seller', '판매자 부담', r => r.fee === '판매자'], ['todo', '반품등록 안 됨', r => !r.registered], ['review', '심의', r => (r.cs + r.reason + r.memo).includes('심의')]];
+
+function visible() {
+  const q = $('q').value.trim().toLowerCase(), test = FILTERS.find(x => x[0] === filter)[2];
+  return inMonth().filter(test).filter(r => !q || SHEET.some(([k]) => String(r[k]).toLowerCase().includes(q)))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.added - a.added);
+}
+function render() {
+  const months = [...new Set([today().slice(0, 7), ...records.map(monthOf)])].filter(Boolean).sort().reverse();
+  const cur = $('month').options.length ? $('month').value : today().slice(0, 7);
+  $('month').innerHTML = months.map(m => `<option value="${m}">${m.slice(0, 4)}년 ${+m.slice(5)}월</option>`).join('') + '<option value="">전체 기간</option>';
+  $('month').value = months.includes(cur) || cur === '' ? cur : months[0];
+  const month = inMonth();
+  $('tiles').innerHTML = FILTERS.map(([id, label, test]) => `<button class="tile${filter === id ? ' on' : ''}" data-f="${id}">${label}<b>${month.filter(test).length}</b></button>`).join('');
+  const byMall = {}; month.forEach(r => { byMall[r.mall] = (byMall[r.mall] || 0) + 1; });
+  const max = Math.max(1, ...Object.values(byMall));
+  $('bars').innerHTML = Object.entries(byMall).sort((a, b) => b[1] - a[1]).map(([m, n]) => `<span>${esc(m)}</span><span><div class="bar" style="width:${n / max * 100}%"></div></span><span>${n}건</span>`).join('') || '<span>기록 없음</span>';
+  const rows = visible();
+  $('count').textContent = `${rows.length}건`;
+  $('list').innerHTML = `<tr><th></th><th>반품등록</th><th>검수</th>${COLS.map(k => `<th>${LABEL[k]}</th>`).join('')}<th>특이사항</th><th></th></tr>` + rows.map(r =>
+    `<tr data-id="${r.id}"><td><button class="sub" data-act="row">줄복사</button></td><td><input type="checkbox" data-mark="registered" ${r.registered ? 'checked' : ''}></td><td><input type="checkbox" data-mark="checked" ${r.checked ? 'checked' : ''}></td>${
+      [...COLS, 'memo'].map(k => `<td data-k="${k}" title="${esc(r[k])}"${k === 'reason' || k === 'memo' || k === 'product' ? ' class="long"' : ''}>${esc(r[k])}</td>`).join('')
+    }<td><button class="sub" data-act="edit">수정</button> <button class="sub" data-act="del">삭제</button></td></tr>`).join('');
+}
+
+function buildForm() {
+  const input = ([k, label]) => {
+    if (k === 'checked' || k === 'registered') return `<label>${label}<select name="${k}"><option value="">안 함</option><option value="Y">Y</option></select></label>`;
+    if (k === 'cs' || k === 'fee' || k === 'fault' || k === 'pay') return `<label>${label}<select name="${k}">${OPTIONS[k].map(o => `<option value="${o}">${o || '자동'}</option>`).join('')}</select></label>`;
+    return `<label>${label}<input name="${k}" autocomplete="off"${k === 'date' ? ' type="date"' : ''}${k === 'mall' ? ' list="malls" required' : ''}${k === 'name' ? ' required' : ''}></label>`;
+  };
+  $('fields').innerHTML = SHEET.map(input).join('') + `<details style="grid-column:1/-1"><summary>양식 엑셀용 추가 칸 (비워 두면 자동)</summary><div class="grid">${EXTRA.map(input).join('')}</div></details><datalist id="malls">${MALLS.map(m => `<option>${m}`).join('')}</datalist>`;
+}
+const f = () => $('f').elements;
+function resetForm() {
+  const staff = f().staff.value, mall = f().mall.value;
+  $('f').reset(); editing = null; f().date.value = today(); f().staff.value = staff; f().mall.value = mall; f().qty.value = 1;
+  $('title').textContent = '접수 등록'; $('save').textContent = '접수 저장'; $('cancel').hidden = true;
+}
+const sameItem = (a, b) => a.order && a.order === b.order && a.product === b.product && a.date === b.date;
+$('f').onsubmit = e => {
+  e.preventDefault();
+  const r = Object.fromEntries([...SHEET, ...EXTRA].map(([k]) => [k, f()[k].value.trim()]));
+  r.date = r.date || today();
+  const old = records.find(x => x.id === editing);
+  if (!old && records.some(x => sameItem(x, r)) && !confirm('같은 날짜, 주문번호, 상품이 이미 있습니다. 그래도 저장할까요?')) return;
+  if (old) Object.assign(old, r); else records.push({ ...r, id: uid(), added: Date.now() });
+  save(); resetForm(); $('month').value = monthOf(r); render();
+  if (![...$('month').options].some(o => o.selected)) $('month').value = monthOf(r);
+  render(); toast('저장했습니다'); f().name.focus();
+};
+$('cancel').onclick = resetForm;
+
+/** 시트에서 복사한 탭 구분 글자. 칸 안의 줄바꿈은 따옴표로 묶여 온다 */
+function parseTsv(text) {
+  const rows = [[]]; let cell = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') quoted = false; else cell += c; }
+    else if (c === '"' && cell === '') quoted = true;
+    else if (c === '\t') { rows[rows.length - 1].push(cell); cell = ''; }
+    else if (c === '\n') { rows[rows.length - 1].push(cell); cell = ''; rows.push([]); }
+    else if (c !== '\r') cell += c;
+  }
+  rows[rows.length - 1].push(cell);
+  return rows.filter(r => r.some(v => v.trim()));
+}
+$('import').onclick = () => {
+  let rows = parseTsv($('paste').value);
+  if (!rows.length) return toast('붙여넣은 내용이 없습니다');
+  let keys = SHEET.map(x => x[0]);
+  if (rows[0].some(v => clean(v) === '주문번호')) {
+    const byName = h => { h = clean(h).replace(/\(.*$/, ''); const hit = SHEET.find(x => x[1] === h); return hit ? hit[0] : h === 'date' ? 'date' : null; };
+    keys = rows[0].map((h, i) => byName(h) || (i === 0 ? 'date' : null));
+    rows = rows.slice(1);
+  }
+  let added = 0, dup = 0, lastDate = ''; const bad = [];
+  rows.forEach((cells, i) => {
+    const r = Object.fromEntries([...SHEET, ...EXTRA].map(([k]) => [k, '']));
+    keys.forEach((k, j) => { if (k) r[k] = clean(cells[j]); });
+    if (!r.mall && !r.order && !r.name) return;
+    r.date = isoDate(r.date) || lastDate;
+    if (!r.date || !r.mall || /e\+/i.test(r.order)) { bad.push(cells); return; }
+    lastDate = r.date;
+    if (records.some(x => sameItem(x, r))) { dup++; return; }
+    records.push({ ...r, id: uid(), added: Date.now() + i }); added++;
+  });
+  save();
+  $('paste').value = bad.map(c => c.map(v => /[\t\n"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v).join('\t')).join('\n');
+  if (added) $('month').value = '';
+  render();
+  alert(`${added}건 추가${dup ? `, 이미 있는 ${dup}건 건너뜀` : ''}${bad.length ? `\n${bad.length}줄은 넣지 못해 입력칸에 남겼습니다 (날짜나 쇼핑몰이 없거나 주문번호가 1.6E+13 형태).` : ''}`);
+};
+
+async function copy(text, label) {
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) { const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
+  toast(label);
+}
+const cellTsv = v => /[\t\n"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+const rowTsv = r => SHEET.map(([k]) => cellTsv(String(r[k] || ''))).join('\t');
+$('list').onclick = e => {
+  const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+  const r = records.find(x => x.id === tr.dataset.id), { act, mark } = e.target.dataset, k = e.target.dataset.k;
+  if (mark) { r[mark] = e.target.checked ? 'Y' : ''; save(); render(); }
+  else if (act === 'row') copy(rowTsv(r), '한 줄을 복사했습니다');
+  else if (act === 'del') { if (confirm(`${r.name} ${r.order} 건을 삭제할까요?`)) { records = records.filter(x => x !== r); save(); if (editing === r.id) resetForm(); render(); } }
+  else if (act === 'edit') {
+    editing = r.id; [...SHEET, ...EXTRA].forEach(([key]) => {
+      const el = f()[key], v = r[key] || '';
+      // 시트에서 온 값이 선택 목록에 없어도 저장할 때 지워지지 않게 한다
+      if (el.options && ![...el.options].some(o => o.value === v)) el.add(new Option(v || '(빈칸)', v));
+      el.value = v;
+    });
+    $('title').textContent = '수정 중'; $('save').textContent = '수정 저장'; $('cancel').hidden = false; $('addbox').open = true; $('addbox').scrollIntoView();
+  } else if (k && r[k]) copy(r[k], `복사: ${r[k].slice(0, 40)}`);
+};
+$('copyall').onclick = () => { const rows = visible(); copy(rows.slice().reverse().map(rowTsv).join('\n'), `${rows.length}줄을 복사했습니다`); };
+$('tiles').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { filter = b.dataset.f; render(); } };
+$('month').onchange = () => { $('links').innerHTML = ''; render(); };
+$('q').oninput = render;
+
+function download(href, name) { const a = document.createElement('a'); a.href = href; a.download = name; document.body.append(a); a.click(); a.remove(); }
+$('backup').onclick = () => download(URL.createObjectURL(new Blob([JSON.stringify(records)], { type: 'application/json' })), `교환반품_백업_${today()}.json`);
+$('restore').onchange = async () => {
+  try {
+    const data = JSON.parse(await $('restore').files[0].text());
+    if (!Array.isArray(data) || data.some(r => !r.id || typeof r.date !== 'string')) throw new Error();
+    const have = new Set(records.map(r => r.id)), fresh = data.filter(r => !have.has(r.id));
+    records.push(...fresh); save(); $('month').value = ''; render(); alert(`${fresh.length}건을 불러왔습니다. 지금 있는 기록은 그대로입니다.`);
+  } catch (e) { alert('백업 파일이 아닙니다.'); }
+  $('restore').value = '';
+};
+
+/** 접수 한 건 → 양식 한 줄 */
+function toForm(r, i) {
+  const out = classify({ ...r, row: i, date: monthDay(r.date.slice(5)) });
+  for (const [k] of EXTRA) if (r[k]) out[k] = r[k];
+  if (r.cs === '심의') out.kind = '심의';
+  if (r.fault === '판매자' && !r.pay) out.pay = '차감';
+  if (out.pay === '계좌입금') { if (out.amount === '') out.amount = 6000; out.depositor = out.depositor || r.name; }
+  if (out.amount !== '') out.amount = Number(String(out.amount).replace(/,/g, '')) || '';
+  out.to = route(r.mall);
+  return out;
+}
+$('excel').onclick = async () => {
+  $('links').innerHTML = '';
+  const month = $('month').value;
+  if (!month) return alert('위에서 월을 먼저 골라 주세요.');
+  const recs = inMonth().map(toForm), done = new Set(), out = new XMLSerializer();
+  for (const co of COMPANIES) {
+    const book = await openBook(Uint8Array.from(atob(TEMPLATES[co]), c => c.charCodeAt(0)));
+    let n = 0;
+    for (const sheet of book.sheets) {
+      if (SKIP_TABS.includes(sheet.name)) continue;
+      const mine = recs.filter(r => r.to && r.to[0] === co && r.to[1] === tabKey(sheet.name));
+      const doc = xml(await book.read(sheet.path));
+      if (writeTab(doc, book.strings, mine)) { book.zip.file(sheet.path, out.serializeToString(doc)); mine.forEach(r => done.add(r.id)); n += mine.length; }
+    }
+    let wb = await book.read('xl/workbook.xml');
+    if (!/fullCalcOnLoad/.test(wb)) wb = wb.replace('<calcPr', '<calcPr fullCalcOnLoad="1"');
+    book.zip.file('xl/workbook.xml', wb);
+    const name = `${month.replace('-', '')} ${co}_교환반품.xlsx`;
+    const blob = await book.zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+    $('links').insertAdjacentHTML('beforeend', `<a class="dl" href="${URL.createObjectURL(blob)}" download="${name}">⬇ ${name} (${n}건)</a>`);
+  }
+  const missed = recs.filter(r => !done.has(r.id)), check = recs.filter(r => done.has(r.id) && r.check.length);
+  const names = a => a.map(r => `${esc(r.mall)} ${esc(r.name)}`).join(', ');
+  if (missed.length) $('links').insertAdjacentHTML('beforeend', `<p class="warn">양식에 못 넣은 ${missed.length}건: ${names(missed)}</p>`);
+  if (check.length) $('links').insertAdjacentHTML('beforeend', `<details><summary>확인이 필요한 ${check.length}건</summary>${check.map(r => `<div>${esc(r.mall)} ${esc(r.name)}: ${esc(r.check.join(' / '))}</div>`).join('')}</details>`);
+};
+
+buildForm(); resetForm(); render();
+$('month').value = today().slice(0, 7); render();
+</script>
+</html>
