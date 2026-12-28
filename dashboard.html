@@ -33,6 +33,7 @@ a.dl{display:inline-block;margin:8px 14px 0 0;font-weight:700}
 dialog{border:0;border-radius:12px;padding:20px 22px;max-width:420px;white-space:pre-line;box-shadow:0 10px 40px #0005}dialog::backdrop{background:#0006}
 dialog div{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}#state{margin-top:8px}
 #sellerbox{border:2px solid #d0021b;background:#fff5f5}#sellerbox summary{color:#d0021b;font-size:16px}
+td select.reg{font-weight:700;border-width:2px}td select.reg.yes{color:#0a7d55;border-color:#0a7d55;background:#eefaf4}td select.reg.no{color:#d0021b;border-color:#d0021b;background:#fff0f0}
 td select,td input[data-field]{padding:3px 5px;font-size:13px}
 .split{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:12px;align-items:start}
 @media(max-width:1100px){.split{grid-template-columns:minmax(0,1fr)}}
@@ -195,10 +196,11 @@ const inPeriod = () => alive().filter(r => !$('month').value || monthOf(r) === $
 const inCompany = () => company ? inPeriod().filter(r => r.moved && companyOf(r) === company) : alive().filter(r => !r.moved || $('showmoved').checked);
 const inMonth = () => inCompany().filter(r => !mallFilter || r.mall === mallFilter);
 const isSeller = r => r.fee === '판매자';
+const isReg = r => /^y/i.test(r.registered || '');
 // 직접 고른 반품/교환 값이 있으면 그것이 우선 (교환취소하면 반품이 된다)
 const isExchange = r => r.kind ? r.kind === '교환' : r.cs.includes('교환');
 const FILTERS = [['all', '접수', () => true], ['ret', '반품', r => !isExchange(r) && r.cs !== '심의'], ['exc', '교환', r => isExchange(r)],
-  ['seller', '판매자 부담', r => r.fee === '판매자'], ['todo', '반품등록 안 됨', r => !r.registered], ['review', '심의', r => (r.cs + r.reason + r.memo).includes('심의')]];
+  ['seller', '판매자 부담', r => r.fee === '판매자'], ['todo', '반품등록 안 됨', r => !isReg(r)], ['review', '심의', r => (r.cs + r.reason + r.memo).includes('심의')]];
 
 function visible() {
   const q = $('q').value.trim().toLowerCase(), test = FILTERS.find(x => x[0] === filter)[2];
@@ -228,7 +230,7 @@ function render() {
   $('sellertitle').textContent = `⚠ 판매자 부담 ${sellers.length}건 (특이 건)`;
   const SHOW = ['date', 'mall', 'name', 'product', 'order', 'cs', 'reason', 'memo'];
   $('seller').innerHTML = `<table><tr>${SHOW.map(k => `<th>${LABEL[k]}</th>`).join('')}<th>반품등록</th></tr>${sellers.map(r =>
-    `<tr data-id="${r.id}">${SHOW.map(k => `<td data-k="${k}"${k === 'reason' || k === 'memo' ? ' class="why"' : ''}>${esc(r[k])}</td>`).join('')}<td><input type="checkbox" data-mark="registered" ${r.registered ? 'checked' : ''}></td></tr>`).join('')}</table>`;
+    `<tr data-id="${r.id}">${SHOW.map(k => `<td data-k="${k}"${k === 'reason' || k === 'memo' ? ' class="why"' : ''}>${esc(r[k])}</td>`).join('')}<td><input type="checkbox" data-mark="registered" ${isReg(r) ? 'checked' : ''}></td></tr>`).join('')}</table>`;
   const exchanges = month.filter(isExchange).sort((a, b) => b.date.localeCompare(a.date) || b.added - a.added);
   $('extitle').textContent = `🔁 교환 ${exchanges.length}건`;
   const line = (r, k) => `<span data-k="${k}">${esc(r[k])}</span>`;
@@ -249,7 +251,7 @@ function render() {
     : '칸을 누르면 그 내용이 복사됩니다. <b>줄복사</b>는 접수내역 순서 그대로 복사해서 시트에 붙여넣을 수 있습니다.';
   if (company) $('list').innerHTML = companyTable(rows); else
   $('list').innerHTML = `<tr><th></th><th>반품등록</th><th>검수</th>${COLS.map(k => `<th>${LABEL[k]}</th>`).join('')}<th>특이사항</th><th></th></tr>` + rows.map(r =>
-    `<tr data-id="${r.id}"${isSeller(r) ? ' class="seller"' : ''}><td>${isSeller(r) ? '<span class="badge">판매자</span>' : ''}${r.moved ? '<button class="sub" data-act="back">접수로 되돌리기</button>' : '<button data-act="move">확인 → 옮기기</button>'} <button class="sub" data-act="row">줄복사</button></td><td><input type="checkbox" data-mark="registered" ${r.registered ? 'checked' : ''}></td><td><input type="checkbox" data-mark="checked" ${r.checked ? 'checked' : ''}></td>${
+    `<tr data-id="${r.id}"${isSeller(r) ? ' class="seller"' : ''}><td>${isSeller(r) ? '<span class="badge">판매자</span>' : ''}${r.moved ? '<button class="sub" data-act="back">접수로 되돌리기</button>' : '<button data-act="move">확인 → 옮기기</button>'} <button class="sub" data-act="row">줄복사</button></td><td><input type="checkbox" data-mark="registered" ${isReg(r) ? 'checked' : ''}></td><td><input type="checkbox" data-mark="checked" ${r.checked ? 'checked' : ''}></td>${
       [...COLS, 'memo'].map(k => `<td data-k="${k}" title="${esc(r[k])}"${k === 'reason' || k === 'memo' || k === 'product' ? ' class="long"' : ''}>${esc(r[k])}</td>`).join('')
     }<td><button class="sub" data-act="edit">수정</button> <button class="sub" data-act="del">삭제</button></td></tr>`).join('');
 }
@@ -262,9 +264,9 @@ function companyTable(rows) {
   const copyCell = v => `<td data-copy="${esc(v)}" style="cursor:copy">${esc(v)}</td>`;
   const pick = (field, value) => `<td><select data-field="${field}">${[...new Set([...OPTIONS[field].filter(Boolean), value])].map(o => `<option${o === value ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></td>`;
   const write = (field, value, size) => `<td><input data-field="${field}" value="${esc(value)}" size="${size}"></td>`;
-  return `<tr>${FORM_HEAD.map(h => `<th>${h}</th>`).join('')}<th>교환 처리</th><th></th></tr>` + rows.map(r => {
+  return `<tr>${FORM_HEAD.map(h => `<th>${h}</th>`).join('')}<th>반품등록</th><th>교환 처리</th><th></th></tr>` + rows.map(r => {
     const x = toForm(r, 0);
-    return `<tr data-id="${r.id}"${isSeller(r) ? ' class="seller"' : ''}>${copyCell(r.mall)}${copyCell(r.order)}${copyCell(r.name)}${pick('kind', x.kind)}${pick('fault', x.fault)}${pick('pay', x.pay)}${write('paidOn', x.paidOn, 8)}${write('note', x.note, 22)}<td>${x.kind === '교환' || r.exState ? exButtons(r) : ''}</td><td><button class="sub" data-act="row">줄복사</button> <button class="sub" data-act="back">접수로 되돌리기</button> <button class="sub" data-act="edit">수정</button> <button class="sub" data-act="del">삭제</button></td></tr>`;
+    return `<tr data-id="${r.id}"${isSeller(r) ? ' class="seller"' : ''}>${copyCell(r.mall)}${copyCell(r.order)}${copyCell(r.name)}${pick('kind', x.kind)}${pick('fault', x.fault)}${pick('pay', x.pay)}${write('paidOn', x.paidOn, 6)}${write('note', x.note, 11)}<td><select class="reg ${isReg(r) ? 'yes' : 'no'}" data-field="registered"><option value="Y"${isReg(r) ? ' selected' : ''}>YES</option><option value="N"${isReg(r) ? '' : ' selected'}>NO</option></select></td><td>${x.kind === '교환' || r.exState ? exButtons(r) : ''}</td><td><button class="sub" data-act="row">줄복사</button> <button class="sub" data-act="back">접수로 되돌리기</button> <button class="sub" data-act="edit">수정</button> <button class="sub" data-act="del">삭제</button></td></tr>`;
   }).join('');
 }
 /** 회사 양식의 열 순서 (엠티·피파는 상품주문번호 열이 있다) */
@@ -276,7 +278,7 @@ const lineOf = r => company ? formTsv(r) : rowTsv(r);
 
 function buildForm() {
   const input = ([k, label]) => {
-    if (k === 'checked' || k === 'registered') return `<label>${label}<select name="${k}"><option value="">안 함</option><option value="Y">Y</option></select></label>`;
+    if (k === 'checked' || k === 'registered') return `<label>${label}<select name="${k}"><option value="">안 함</option><option value="Y">Y</option>${k === 'registered' ? '<option value="N">N</option>' : ''}</select></label>`;
     if (k === 'cs' || k === 'fee' || k === 'kind' || k === 'fault' || k === 'pay') return `<label>${label}<select name="${k}">${OPTIONS[k].map(o => `<option value="${o}">${o || '자동'}</option>`).join('')}</select></label>`;
     return `<label>${label}<input name="${k}" autocomplete="off"${k === 'date' ? ' type="date"' : ''}${k === 'mall' ? ' list="malls" required' : ''}${k === 'name' ? ' required' : ''}></label>`;
   };
@@ -360,7 +362,7 @@ $('list').onclick = $('seller').onclick = $('exch').onclick = $('pays').onclick 
   if (e.target.matches('select, input[data-field]')) return;
   if (e.target.dataset.act !== 'row' && !e.target.dataset.k && loading()) return;
   const r = records.find(x => x.id === tr.dataset.id), { act, mark } = e.target.dataset, k = e.target.dataset.k;
-  if (mark) { r[mark] = e.target.checked ? 'Y' : ''; save(); render(); }
+  if (mark) { r[mark] = e.target.checked ? 'Y' : mark === 'registered' ? 'N' : ''; save(); render(); }
   else if (act === 'move') {
     if (loading()) return;
     const co = companyOf(r);
