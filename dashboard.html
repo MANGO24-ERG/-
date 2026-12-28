@@ -58,11 +58,10 @@ tr.seller td{background:#ffe3e3}tr.seller td:first-child{box-shadow:inset 5px 0 
 #list tr.day td{background:#1e293b;color:#fff;font-weight:700;font-size:15px;padding:7px 12px;text-align:left}
 #list tr.exok:not(.seller) td{background:#d9f5e6}#list tr.exok:not(.seller) td:first-child{box-shadow:inset 6px 0 0 #0a7d55}
 #list tr.exok .done{display:inline-block;font-size:14px;padding:4px 10px;margin:2px 0}
-#months{display:flex;flex-wrap:wrap;gap:6px}#months button{background:#fff;color:#1b2130;border:1px solid #c5ccdb;padding:7px 14px}#months button.on{background:#1b2130;border-color:#1b2130;color:#fff}
 </style>
 <main>
 <header><h1>교환·반품 접수 대시보드</h1>
-<nav id="months"></nav><select id="month" hidden></select>
+<label id="monthbox" style="flex-direction:row;gap:6px;align-items:center">월 <select id="month"></select></label>
 <button id="excel">이 달 양식 엑셀 3개 만들기</button></header>
 <div id="state" class="warn"></div>
 <div class="card" id="syncbox" hidden><button class="sub" id="syncnow">🔄 새로고침</button> <span id="syncmsg">새로고침을 누르면 구글 시트의 새 접수를 확인합니다.</span><span id="retlinks"><!--LINKS--></span></div>
@@ -224,7 +223,6 @@ function render() {
   const cur = $('month').options.length ? $('month').value : today().slice(0, 7);
   $('month').innerHTML = months.map(m => `<option value="${m}">${m.slice(0, 4)}년 ${+m.slice(5)}월</option>`).join('') + '<option value="">전체 기간</option>';
   $('month').value = months.includes(cur) || cur === '' ? cur : today().slice(0, 7);
-  $('months').innerHTML = [...months, ''].map(m => `<button data-m="${m}"${$('month').value === m ? ' class="on"' : ''}>${m ? `${m.slice(2, 4)}년 ${+m.slice(5)}월` : '전체'}</button>`).join('');
   const period = inPeriod();
   $('tabs').innerHTML = ['', ...COMPANIES].map(k => `<button class="tab${company === k ? ' on' : ''}" style="--c:${COLOR[k]}" data-co="${k}">${NAMES[k]}<small>${k ? period.filter(r => r.moved && companyOf(r) === k).length : period.filter(r => !r.moved).length}건</small></button>`).join('<span></span>');
   $('excel').hidden = !company;
@@ -426,7 +424,6 @@ $('list').onchange = e => {
 };
 $('copyall').onclick = () => { const rows = visible(); copy(rows.slice().reverse().map(lineOf).join('\n'), `${rows.length}줄을 복사했습니다`); };
 $('tiles').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { filter = b.dataset.f; render(); } };
-$('months').onclick = e => { const b = e.target.closest('[data-m]'); if (b) { $('month').value = b.dataset.m; $('month').onchange(); } };
 $('month').onchange = () => { mallFilter = ''; $('links').innerHTML = ''; render(); };
 $('tabs').onclick = e => {
   const b = e.target.closest('[data-co]'); if (!b) return;
