@@ -5,7 +5,7 @@
 <title>교환·반품 접수 대시보드</title>
 <meta name="claude:search" content="온라인 쇼핑몰의 교환·반품 접수를 기록하는 대시보드입니다. 회사별 건수를 보고, 칸을 눌러 복사하고, 월말 정산 양식 엑셀을 만듭니다.">
 <style>
-*{box-sizing:border-box}
+*{box-sizing:border-box}[hidden]{display:none!important}
 body{font:14px/1.5 "Malgun Gothic",system-ui,sans-serif;margin:0;background:#f4f6fa;color:#1d2330}
 main{max-width:1400px;margin:0 auto;padding:18px}
 header{display:flex;gap:12px;align-items:center;flex-wrap:wrap}h1{font-size:20px;margin:0;margin-right:auto}
@@ -33,6 +33,7 @@ a.dl{display:inline-block;margin:8px 14px 0 0;font-weight:700}
 dialog{border:0;border-radius:12px;padding:20px 22px;max-width:420px;white-space:pre-line;box-shadow:0 10px 40px #0005}dialog::backdrop{background:#0006}
 dialog div{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}#state{margin-top:8px}
 #sellerbox{border:2px solid #d0021b;background:#fff5f5}#sellerbox summary{color:#d0021b;font-size:16px}
+td select,td input[data-field]{padding:3px 5px;font-size:13px}
 #seller{margin-top:8px;max-height:320px;overflow:auto}#seller td.why{white-space:normal;min-width:260px;font-weight:700}
 tr.seller td{background:#ffe3e3}tr.seller td:first-child{box-shadow:inset 5px 0 0 #d0021b}
 .badge{background:#d0021b;color:#fff;border-radius:5px;padding:1px 7px;font-size:12px;font-weight:700;margin-right:6px}
@@ -55,7 +56,7 @@ tr.seller td{background:#ffe3e3}tr.seller td:first-child{box-shadow:inset 5px 0 
 <header><b id="count" style="margin-right:auto"></b><input id="q" placeholder="이름, 주문번호, 송장번호 검색" size="30">
 <button class="sub" id="copyall">보이는 목록 전체 복사</button></header>
 <p style="margin:6px 0"><b id="guide"></b> <label id="movedbox" style="display:inline;font-weight:400"><input type="checkbox" id="showmoved"> 옮긴 건도 보기</label></p>
-<p style="margin:6px 0;font-size:12px">칸을 누르면 그 내용이 복사됩니다. <b>줄복사</b>는 접수내역 순서 그대로 복사해서 시트에 붙여넣을 수 있습니다.</p>
+<p style="margin:6px 0;font-size:12px" id="help"></p>
 <div class="wrap"><table id="list"></table></div></div>
 
 <details class="card" id="sellerbox" open><summary id="sellertitle"></summary><div id="seller"></div></details>
@@ -86,9 +87,9 @@ const SHEET = [['date', '접수일자'], ['staff', '접수자'], ['mall', '쇼�
   ['order', '주문번호'], ['ship', '원송장번호'], ['back', '반송장번호'], ['cs', 'CS종류'], ['reason', '사유'], ['fee', '배송비'],
   ['checked', '검수여부'], ['registered', '반품등록'], ['handler', '최종처리자'], ['memo', '특이사항']];
 // 양식 엑셀에만 쓰는 칸. 비워 두면 사유와 배송비를 보고 자동으로 정한다
-const EXTRA = [['fault', '귀책사유'], ['pay', '결제방식'], ['note', '양식 특이사항'], ['amount', '계좌이체'], ['depositor', '입금자명'], ['paidOn', '입금일'], ['itemOrder', '상품주문번호']];
+const EXTRA = [['kind', '반품/교환'], ['fault', '귀책사유'], ['pay', '결제방식'], ['note', '양식 특이사항'], ['amount', '계좌이체'], ['depositor', '입금자명'], ['paidOn', '입금일'], ['itemOrder', '상품주문번호']];
 const OPTIONS = { cs: ['변심반품', '변심교환', '불량반품', '불량교환', '오배송', '심의'], fee: ['고객', '판매자', '생략'],
-  fault: ['', '구매자', '판매자'], pay: ['', '사이트결제', '계좌입금', '차감', '동봉', '생략'] };
+  kind: ['', '반품', '교환', '심의'], fault: ['', '구매자', '판매자'], pay: ['', '사이트결제', '계좌입금', '차감', '동봉', '생략'] };
 const MALLS = ['갓쿠팡', '갓네이버', '갓지마켓', '갓옥션', '갓11번가', '엠티쿠팡', '엠티네이버', '엠티지마켓', '엠티옥션', '피파네이버', '에이블리', '무신사', 'FFM', '롯데온', '토스쇼핑', '이지웰', '베네피아', '갓카카오', '카카오톡 스토어'];
 const COLS = ['date', 'staff', 'mall', 'name', 'product', 'qty', 'order', 'ship', 'back', 'cs', 'reason', 'fee'];
 const LABEL = Object.fromEntries([...SHEET, ...EXTRA]);
@@ -218,16 +219,38 @@ function render() {
     `<tr data-id="${r.id}">${SHOW.map(k => `<td data-k="${k}"${k === 'reason' || k === 'memo' ? ' class="why"' : ''}>${esc(r[k])}</td>`).join('')}<td><input type="checkbox" data-mark="registered" ${r.registered ? 'checked' : ''}></td></tr>`).join('')}</table>`;
   const rows = visible();
   $('count').textContent = `${rows.length}건`;
+  // 칸에 글을 쓰는 중이면 목록을 다시 그리지 않는다
+  if (document.activeElement && document.activeElement.matches('#list input[data-field]')) return;
+  $('help').innerHTML = company ? '쇼핑몰·주문번호·수령자명은 누르면 복사됩니다. 나머지 칸은 여기서 바로 고칠 수 있고 엑셀에 반영됩니다. <b>줄복사</b>는 양식의 열 순서로 복사합니다.'
+    : '칸을 누르면 그 내용이 복사됩니다. <b>줄복사</b>는 접수내역 순서 그대로 복사해서 시트에 붙여넣을 수 있습니다.';
+  if (company) $('list').innerHTML = companyTable(rows); else
   $('list').innerHTML = `<tr><th></th><th>반품등록</th><th>검수</th>${COLS.map(k => `<th>${LABEL[k]}</th>`).join('')}<th>특이사항</th><th></th></tr>` + rows.map(r =>
     `<tr data-id="${r.id}"${isSeller(r) ? ' class="seller"' : ''}><td>${isSeller(r) ? '<span class="badge">판매자</span>' : ''}${r.moved ? '<button class="sub" data-act="back">접수로 되돌리기</button>' : '<button data-act="move">확인 → 옮기기</button>'} <button class="sub" data-act="row">줄복사</button></td><td><input type="checkbox" data-mark="registered" ${r.registered ? 'checked' : ''}></td><td><input type="checkbox" data-mark="checked" ${r.checked ? 'checked' : ''}></td>${
       [...COLS, 'memo'].map(k => `<td data-k="${k}" title="${esc(r[k])}"${k === 'reason' || k === 'memo' || k === 'product' ? ' class="long"' : ''}>${esc(r[k])}</td>`).join('')
     }<td><button class="sub" data-act="edit">수정</button> <button class="sub" data-act="del">삭제</button></td></tr>`).join('');
 }
 
+const FORM_HEAD = ['쇼핑몰', '쇼핑몰주문번호', '수령자명', '반품/교환 여부', '귀책사유', '결제방식', '정산여부', '특이사항'];
+function companyTable(rows) {
+  const copyCell = v => `<td data-copy="${esc(v)}" style="cursor:copy">${esc(v)}</td>`;
+  const pick = (field, value) => `<td><select data-field="${field}">${[...new Set([...OPTIONS[field].filter(Boolean), value])].map(o => `<option${o === value ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></td>`;
+  const write = (field, value, size) => `<td><input data-field="${field}" value="${esc(value)}" size="${size}"></td>`;
+  return `<tr>${FORM_HEAD.map(h => `<th>${h}</th>`).join('')}<th></th></tr>` + rows.map(r => {
+    const x = toForm(r, 0);
+    return `<tr data-id="${r.id}"${isSeller(r) ? ' class="seller"' : ''}>${copyCell(r.mall)}${copyCell(r.order)}${copyCell(r.name)}${pick('kind', x.kind)}${pick('fault', x.fault)}${pick('pay', x.pay)}${write('paidOn', x.paidOn, 8)}${write('note', x.note, 22)}<td><button class="sub" data-act="row">줄복사</button> <button class="sub" data-act="back">접수로 되돌리기</button> <button class="sub" data-act="edit">수정</button> <button class="sub" data-act="del">삭제</button></td></tr>`;
+  }).join('');
+}
+/** 회사 양식의 열 순서 (엠티·피파는 상품주문번호 열이 있다) */
+function formTsv(r) {
+  const x = toForm(r, 0), item = company === '갓' ? [] : [x.itemOrder];
+  return [x.order, ...item, x.name, x.kind, x.fault, x.pay, x.paidOn, x.note].map(v => cellTsv(String(v || ''))).join('\t');
+}
+const lineOf = r => company ? formTsv(r) : rowTsv(r);
+
 function buildForm() {
   const input = ([k, label]) => {
     if (k === 'checked' || k === 'registered') return `<label>${label}<select name="${k}"><option value="">안 함</option><option value="Y">Y</option></select></label>`;
-    if (k === 'cs' || k === 'fee' || k === 'fault' || k === 'pay') return `<label>${label}<select name="${k}">${OPTIONS[k].map(o => `<option value="${o}">${o || '자동'}</option>`).join('')}</select></label>`;
+    if (k === 'cs' || k === 'fee' || k === 'kind' || k === 'fault' || k === 'pay') return `<label>${label}<select name="${k}">${OPTIONS[k].map(o => `<option value="${o}">${o || '자동'}</option>`).join('')}</select></label>`;
     return `<label>${label}<input name="${k}" autocomplete="off"${k === 'date' ? ' type="date"' : ''}${k === 'mall' ? ' list="malls" required' : ''}${k === 'name' ? ' required' : ''}></label>`;
   };
   $('fields').innerHTML = SHEET.map(input).join('') + `<details style="grid-column:1/-1"><summary>양식 엑셀용 추가 칸 (비워 두면 자동)</summary><div class="grid">${EXTRA.map(input).join('')}</div></details><datalist id="malls"></datalist>`;
@@ -305,7 +328,10 @@ async function copy(text, label) {
 const cellTsv = v => /[\t\n"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 const rowTsv = r => SHEET.map(([k]) => cellTsv(String(r[k] || ''))).join('\t');
 $('list').onclick = $('seller').onclick = e => {
-  const tr = e.target.closest('tr[data-id]'); if (!tr || (e.target.dataset.act !== 'row' && !e.target.dataset.k && loading())) return;
+  const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+  if (e.target.dataset.copy) return copy(e.target.dataset.copy, `복사: ${e.target.dataset.copy.slice(0, 40)}`);
+  if (e.target.matches('select, input[data-field]')) return;
+  if (e.target.dataset.act !== 'row' && !e.target.dataset.k && loading()) return;
   const r = records.find(x => x.id === tr.dataset.id), { act, mark } = e.target.dataset, k = e.target.dataset.k;
   if (mark) { r[mark] = e.target.checked ? 'Y' : ''; save(); render(); }
   else if (act === 'move') {
@@ -314,7 +340,7 @@ $('list').onclick = $('seller').onclick = e => {
     if (co === '미분류') return tell(`"${r.mall}"은(는) 어느 회사인지 알 수 없는 쇼핑몰 이름입니다. "수정"에서 쇼핑몰 이름을 고친 뒤 옮겨 주세요.`);
     r.moved = today(); save(); render(); toast(`${r.name} 건을 ${NAMES[co]} ${+r.date.slice(5, 7)}월로 옮겼습니다`);
   } else if (act === 'back') { if (loading()) return; r.moved = ''; save(); render(); toast('접수 칸으로 되돌렸습니다'); }
-  else if (act === 'row') copy(rowTsv(r), '한 줄을 복사했습니다');
+  else if (act === 'row') copy(lineOf(r), '한 줄을 복사했습니다');
   else if (act === 'del') ask(`${r.name} ${r.order} 건을 삭제할까요?`).then(ok => { if (!ok) return; records = records.map(x => x.id === r.id ? { ...x, deleted: today() } : x); save(); if (editing === r.id) resetForm(); render(); });
   else if (act === 'edit') {
     editing = r.id; [...SHEET, ...EXTRA].forEach(([key]) => {
@@ -326,7 +352,18 @@ $('list').onclick = $('seller').onclick = e => {
     $('title').textContent = '수정 중'; $('save').textContent = '수정 저장'; $('cancel').hidden = false; $('addbox').open = true; $('addbox').scrollIntoView();
   } else if (k && r[k]) copy(r[k], `복사: ${r[k].slice(0, 40)}`);
 };
-$('copyall').onclick = () => { const rows = visible(); copy(rows.slice().reverse().map(rowTsv).join('\n'), `${rows.length}줄을 복사했습니다`); };
+$('list').onchange = e => {
+  const field = e.target.dataset.field, tr = e.target.closest('tr[data-id]');
+  if (!field || !tr) return;
+  e.target.blur();
+  if (loading()) return render();
+  const r = records.find(x => x.id === tr.dataset.id);
+  r[field] = e.target.value.trim();
+  // 귀책을 바꾸면 결제방식도 따라간다
+  if (field === 'fault') r.pay = r.fault === '판매자' ? '차감' : toForm({ ...r, fault: '', pay: '' }, 0).pay.replace('차감', '사이트결제');
+  save(); render();
+};
+$('copyall').onclick = () => { const rows = visible(); copy(rows.slice().reverse().map(lineOf).join('\n'), `${rows.length}줄을 복사했습니다`); };
 $('tiles').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { filter = b.dataset.f; render(); } };
 $('month').onchange = () => { mallFilter = ''; $('links').innerHTML = ''; render(); };
 $('tabs').onclick = e => {
@@ -431,8 +468,8 @@ $('restore').onchange = async () => {
 /** 접수 한 건 → 양식 한 줄 */
 function toForm(r, i) {
   const out = classify({ ...r, row: i, date: monthDay(r.date.slice(5)) });
-  for (const [k] of EXTRA) if (r[k]) out[k] = r[k];
   if (r.cs === '심의') out.kind = '심의';
+  for (const [k] of EXTRA) if (r[k]) out[k] = r[k];
   if (r.fault === '판매자' && !r.pay) out.pay = '차감';
   if (out.pay === '계좌입금') { if (out.amount === '') out.amount = 6000; out.depositor = out.depositor || r.name; }
   if (out.amount !== '') out.amount = Number(String(out.amount).replace(/,/g, '')) || '';
