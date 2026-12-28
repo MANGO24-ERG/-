@@ -58,6 +58,7 @@ tr.seller td{background:#ffe3e3}tr.seller td:first-child{box-shadow:inset 5px 0 
 #list tr.day td{background:#1e293b;color:#fff;font-weight:700;font-size:15px;padding:7px 12px;text-align:left}
 #list tr.exok:not(.seller) td{background:#d9f5e6}#list tr.exok:not(.seller) td:first-child{box-shadow:inset 6px 0 0 #0a7d55}
 #list tr.exok .done{display:inline-block;font-size:14px;padding:4px 10px;margin:2px 0}
+.review{display:inline-block;background:#b45309;color:#fff;border-radius:6px;padding:1px 7px;font-size:12px;font-weight:700;white-space:nowrap}
 </style>
 <main>
 <header><h1>교환·반품 접수 대시보드</h1>
@@ -289,7 +290,7 @@ function companyTable(rows) {
   const write = (field, value, size) => `<td><input data-field="${field}" value="${esc(value)}" size="${size}"></td>`;
   return `<tr>${FORM_HEAD.map(h => `<th>${h}</th>`).join('')}<th>반품등록</th><th>교환 처리</th><th></th></tr>` + byDay(rows, FORM_HEAD.length + 3, r => {
     const x = toForm(r, 0);
-    return `<tr data-id="${r.id}" class="${rowClass(r)}">${copyCell(r.mall)}${copyCell(r.order)}${copyCell(r.name)}${pick('kind', x.kind)}${pick('fault', x.fault)}${pick('pay', x.pay)}${write('paidOn', x.paidOn, 6)}${write('note', x.note, 11)}<td><select class="reg ${isReg(r) ? 'yes' : 'no'}" data-field="registered"><option value="Y"${isReg(r) ? ' selected' : ''}>YES</option><option value="N"${isReg(r) ? '' : ' selected'}>NO</option></select></td><td>${x.kind === '교환' || r.exState ? exButtons(r) : ''}</td><td><button class="sub" data-act="row">줄복사</button> <button class="sub" data-act="back">접수로 되돌리기</button> <button class="sub" data-act="edit">수정</button> <button class="sub" data-act="del">삭제</button></td></tr>`;
+    return `<tr data-id="${r.id}" class="${rowClass(r)}">${copyCell(r.mall)}${copyCell(r.order)}${r.cs === '심의' ? `<td data-copy="${esc(r.name)}" style="cursor:copy">${esc(r.name)} <span class="review">심의${r.result ? ' · ' + esc(r.result) : ''}</span></td>` : copyCell(r.name)}${pick('kind', x.kind)}${pick('fault', x.fault)}${pick('pay', x.pay)}${write('paidOn', x.paidOn, 6)}${write('note', x.note, 11)}<td><select class="reg ${isReg(r) ? 'yes' : 'no'}" data-field="registered"><option value="Y"${isReg(r) ? ' selected' : ''}>YES</option><option value="N"${isReg(r) ? '' : ' selected'}>NO</option></select></td><td>${x.kind === '교환' || r.exState ? exButtons(r) : ''}</td><td><button class="sub" data-act="row">줄복사</button> <button class="sub" data-act="back">접수로 되돌리기</button> <button class="sub" data-act="edit">수정</button> <button class="sub" data-act="del">삭제</button></td></tr>`;
   });
 }
 /** 회사 양식의 열 순서 (엠티·피파는 상품주문번호 열이 있다) */
@@ -474,20 +475,59 @@ function merge(incoming) {
 }
 const SYNC_ERRORS = { needs_reauth: 'Google Sheets 연결이 만료됐습니다. claude.ai 설정의 커넥터에서 다시 로그인해 주세요.',
   server_not_connected: 'claude.ai에 Google Sheets 커넥터가 연결돼 있지 않습니다.', consent_required: '시트 읽기를 허용해야 가져올 수 있습니다. 버튼을 다시 눌러 주세요.' };
+/** 심의 탭: 구간 제목줄(12월 8일~12월 31일) 아래에 쇼핑몰, 이름, 품번, 사이즈, 구분, 결과, 반품등록 순서로 적혀 있다 */
+function reviewRecords(values) {
+  let date = ''; const out = [];
+  for (const cells of values) {
+    const [head, mall, name, code, size, type, result, done] = Array.from({ length: 8 }, (_, i) => clean(cells[i]));
+    if (mall === '쇼핑몰') { date = isoDate(head); continue; }
+    if (!date || date < SINCE || !mall || !name) continue;
+    const r = Object.fromEntries([...SHEET, ...EXTRA].map(([k]) => [k, '']));
+    Object.assign(r, { date, mall: mall.replace(/^핖/, '피파'), name, product: `${code} ${size}`.trim(), qty: '1', cs: '심의', reason: type, registered: done === '완' ? 'Y' : '', result });
+    out.push(r);
+  }
+  return out;
+}
+/** 심의 건은 접수를 거치지 않고 회사 칸으로 바로 넣는다. 이미 있으면 결과와 반품등록만 갱신한다 */
+function mergeReview(incoming) {
+  const have = new Map(records.filter(r => r.src).map(r => [r.src, r]));
+  let added = 0, changed = 0;
+  for (const row of incoming) {
+    const src = ['심의', row.date, row.mall, row.name, row.product].join('|'), old = have.get(src);
+    if (!old) {
+      const r = { ...row, id: 'r_' + hash(src), src, moved: today(), added: Date.now() };
+      records.push(r); have.set(src, r); added++;
+    } else if (!old.deleted) {
+      let did = false;
+      if (row.result && old.result !== row.result) { old.result = row.result; did = true; }
+      if (row.registered && !old.registered) { old.registered = row.registered; did = true; }
+      if (did) changed++;
+    }
+  }
+  return { added, changed };
+}
+async function readTab(range) {
+  const res = await mcp.callTool('Google Sheets', 'get_values', { spreadsheetId: SHEET_ID, range });
+  let data = res.payload;
+  if (typeof data === 'string') data = JSON.parse(data);
+  if (!data || !Array.isArray(data.values)) throw new Error('시트 내용을 받지 못했습니다.');
+  return data.values;
+}
 async function sync(manual) {
   if (syncing || !mcp || !ready) { if (manual && !mcp) $('syncmsg').textContent = '이 화면에서는 시트에 연결할 수 없습니다.'; return; }
   syncing = true; $('syncmsg').textContent = '시트 확인 중…';
   try {
-    const res = await mcp.callTool('Google Sheets', 'get_values', { spreadsheetId: SHEET_ID, range: "'접수내역'!A:P" });
-    let data = res.payload;
-    if (typeof data === 'string') data = JSON.parse(data);
-    if (!data || !Array.isArray(data.values)) throw new Error('시트 내용을 받지 못했습니다.');
+    const intake = await readTab("'접수내역'!A:P");
+    // 심의 탭을 못 읽어도 접수는 가져온다
+    let review = null;
+    try { review = await readTab("'심의'!A:H"); } catch (e) { }
     const before = records.map(stable).join();
-    const { added, filled } = merge(sheetRecords(data.values));
-    if (records.map(stable).join() !== before) { const links = $('links').innerHTML; save(); if (!added && !filled) $('links').innerHTML = links; render(); }
+    const { added, filled } = merge(sheetRecords(intake));
+    const sim = mergeReview(reviewRecords(review || []));
+    if (records.map(stable).join() !== before) { const links = $('links').innerHTML; save(); if (!added && !filled && !sim.added && !sim.changed) $('links').innerHTML = links; render(); }
     const now = new Date();
-    $('syncmsg').textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} 확인 · 새 접수 ${added}건${filled ? `, 빈 칸 채움 ${filled}건` : ''}`;
-    if (added) toast(`시트에서 새 접수 ${added}건을 가져왔습니다`);
+    $('syncmsg').textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} 확인 · 새 접수 ${added}건${filled ? `, 빈 칸 채움 ${filled}건` : ''} · 새 심의 ${sim.added}건${sim.changed ? `, 심의 갱신 ${sim.changed}건` : ''}${review ? '' : ' (심의 탭은 읽지 못했습니다)'}`;
+    if (added || sim.added) toast(`시트에서 새 접수 ${added}건, 심의 ${sim.added}건을 가져왔습니다`);
   } catch (e) {
     $('syncmsg').textContent = SYNC_ERRORS[e.code] || `시트를 가져오지 못했습니다 (${e.code || e.message})`;
   }
