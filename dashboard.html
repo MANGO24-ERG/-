@@ -29,14 +29,19 @@ td.long{max-width:260px;overflow:hidden;text-overflow:ellipsis}
 #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1d2330;color:#fff;border-radius:8px;padding:8px 16px;display:none;max-width:80vw}
 a.dl{display:inline-block;margin:8px 14px 0 0;font-weight:700}
 .warn{color:#b00020;font-weight:700}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.tab{background:#fff;color:#1d2330;border:1px solid #c3cad6;padding:10px 18px;font-size:15px}
+.tab.on{background:var(--c);border-color:var(--c);color:#fff}.tab small{font-weight:400;margin-left:8px}
+.bars button{background:none;color:inherit;padding:0;text-align:left;font-weight:400}.bars button.on{font-weight:700;text-decoration:underline}
 </style>
 <main>
 <header><h1>교환·반품 접수 대시보드</h1>
 <label style="flex-direction:row;gap:6px;align-items:center">월 <select id="month"></select></label>
 <button id="excel">이 달 양식 엑셀 3개 만들기</button></header>
+<nav class="tabs" id="tabs"></nav>
 <div id="links"></div>
 <div class="tiles" id="tiles"></div>
-<details class="card"><summary>쇼핑몰별 건수</summary><div class="bars" id="bars" style="margin-top:10px"></div></details>
+<details class="card" open><summary>쇼핑몰별 건수 (누르면 그 쇼핑몰만 보기)</summary><div class="bars" id="bars" style="margin-top:10px"></div></details>
 
 <details class="card" id="addbox" open><summary id="title">접수 등록</summary>
 <form id="f"><div class="grid" id="fields"></div>
@@ -71,11 +76,14 @@ const SHEET = [['date', '접수일자'], ['staff', '접수자'], ['mall', '쇼�
 const EXTRA = [['fault', '귀책사유'], ['pay', '결제방식'], ['note', '양식 특이사항'], ['amount', '계좌이체'], ['depositor', '입금자명'], ['paidOn', '입금일'], ['itemOrder', '상품주문번호']];
 const OPTIONS = { cs: ['변심반품', '변심교환', '불량반품', '불량교환', '오배송', '심의'], fee: ['고객', '판매자', '생략'],
   fault: ['', '구매자', '판매자'], pay: ['', '사이트결제', '계좌입금', '차감', '동봉', '생략'] };
-const MALLS = ['갓쿠팡', '갓네이버', '갓지마켓', '갓옥션', '갓11번가', '엠티쿠팡', '엠티네이버', '엠티지마켓', '엠티옥션', '피파네이버', '에이블리', '무신사', 'FFM', '롯데온', '토스쇼핑', '이지웰', '베네피아', '카카오톡 스토어'];
+const MALLS = ['갓쿠팡', '갓네이버', '갓지마켓', '갓옥션', '갓11번가', '엠티쿠팡', '엠티네이버', '엠티지마켓', '엠티옥션', '피파네이버', '에이블리', '무신사', 'FFM', '롯데온', '토스쇼핑', '이지웰', '베네피아', '갓카카오', '카카오톡 스토어'];
 const COLS = ['date', 'staff', 'mall', 'name', 'product', 'qty', 'order', 'ship', 'back', 'cs', 'reason', 'fee'];
 const LABEL = Object.fromEntries([...SHEET, ...EXTRA]);
 
-let records = [], editing = null, filter = 'all';
+let records = [], editing = null, filter = 'all', company = '', mallFilter = '';
+const NAMES = { '': '전체', '갓': '갓글로벌 주식회사', '엠티': '엠티스포츠', '피파': '피파스포츠', '미분류': '회사 미분류' };
+const COLOR = { '': '#1d2330', '갓': '#1f5eff', '엠티': '#0a8a5f', '피파': '#c2410c', '미분류': '#b00020' };
+const companyOf = r => { const to = route(r.mall); return to && COMPANIES.includes(to[0]) ? to[0] : '미분류'; };
 try { records = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { alert('저장된 기록을 읽지 못했습니다. 새로 저장하기 전에 백업 파일을 확인하세요.'); }
 const toast = m => { $('toast').textContent = m; $('toast').style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => { $('toast').style.display = 'none'; }, 2600); };
 function save() {
@@ -97,7 +105,9 @@ function isoDate(v) {
   return mo >= 1 && mo <= 12 && d >= 1 && d <= 31 ? `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}` : '';
 }
 const monthOf = r => r.date.slice(0, 7);
-const inMonth = () => records.filter(r => !$('month').value || monthOf(r) === $('month').value);
+const inPeriod = () => records.filter(r => !$('month').value || monthOf(r) === $('month').value);
+const inCompany = () => inPeriod().filter(r => !company || companyOf(r) === company);
+const inMonth = () => inCompany().filter(r => !mallFilter || r.mall === mallFilter);
 const FILTERS = [['all', '접수', () => true], ['ret', '반품', r => !r.cs.includes('교환') && r.cs !== '심의'], ['exc', '교환', r => r.cs.includes('교환')],
   ['seller', '판매자 부담', r => r.fee === '판매자'], ['todo', '반품등록 안 됨', r => !r.registered], ['review', '심의', r => (r.cs + r.reason + r.memo).includes('심의')]];
 
@@ -111,11 +121,16 @@ function render() {
   const cur = $('month').options.length ? $('month').value : today().slice(0, 7);
   $('month').innerHTML = months.map(m => `<option value="${m}">${m.slice(0, 4)}년 ${+m.slice(5)}월</option>`).join('') + '<option value="">전체 기간</option>';
   $('month').value = months.includes(cur) || cur === '' ? cur : months[0];
+  const period = inPeriod();
+  const keys = ['', ...COMPANIES, ...(company === '미분류' || records.some(r => companyOf(r) === '미분류') ? ['미분류'] : [])];
+  $('tabs').innerHTML = keys.map(k => `<button class="tab${company === k ? ' on' : ''}" style="--c:${COLOR[k]}" data-co="${k}">${NAMES[k]}<small>${period.filter(r => !k || companyOf(r) === k).length}건</small></button>`).join('');
   const month = inMonth();
   $('tiles').innerHTML = FILTERS.map(([id, label, test]) => `<button class="tile${filter === id ? ' on' : ''}" data-f="${id}">${label}<b>${month.filter(test).length}</b></button>`).join('');
-  const byMall = {}; month.forEach(r => { byMall[r.mall] = (byMall[r.mall] || 0) + 1; });
+  const byMall = {}; inCompany().forEach(r => { byMall[r.mall] = (byMall[r.mall] || 0) + 1; });
   const max = Math.max(1, ...Object.values(byMall));
-  $('bars').innerHTML = Object.entries(byMall).sort((a, b) => b[1] - a[1]).map(([m, n]) => `<span>${esc(m)}</span><span><div class="bar" style="width:${n / max * 100}%"></div></span><span>${n}건</span>`).join('') || '<span>기록 없음</span>';
+  $('bars').innerHTML = Object.entries(byMall).sort((a, b) => b[1] - a[1]).map(([m, n]) => `<button class="${mallFilter === m ? 'on' : ''}" data-mall="${esc(m)}">${esc(m)}</button><span><div class="bar" style="width:${n / max * 100}%;background:${COLOR[company] || COLOR['']}"></div></span><span>${n}건</span>`).join('') || '<span>기록 없음</span>';
+  $('excel').textContent = company && company !== '미분류' ? `${NAMES[company]} 양식 엑셀 만들기` : '이 달 양식 엑셀 3개 만들기';
+  $('malls').innerHTML = MALLS.filter(m => !company || company === '미분류' || companyOf({ mall: m }) === company).map(m => `<option>${m}`).join('');
   const rows = visible();
   $('count').textContent = `${rows.length}건`;
   $('list').innerHTML = `<tr><th></th><th>반품등록</th><th>검수</th>${COLS.map(k => `<th>${LABEL[k]}</th>`).join('')}<th>특이사항</th><th></th></tr>` + rows.map(r =>
@@ -130,7 +145,7 @@ function buildForm() {
     if (k === 'cs' || k === 'fee' || k === 'fault' || k === 'pay') return `<label>${label}<select name="${k}">${OPTIONS[k].map(o => `<option value="${o}">${o || '자동'}</option>`).join('')}</select></label>`;
     return `<label>${label}<input name="${k}" autocomplete="off"${k === 'date' ? ' type="date"' : ''}${k === 'mall' ? ' list="malls" required' : ''}${k === 'name' ? ' required' : ''}></label>`;
   };
-  $('fields').innerHTML = SHEET.map(input).join('') + `<details style="grid-column:1/-1"><summary>양식 엑셀용 추가 칸 (비워 두면 자동)</summary><div class="grid">${EXTRA.map(input).join('')}</div></details><datalist id="malls">${MALLS.map(m => `<option>${m}`).join('')}</datalist>`;
+  $('fields').innerHTML = SHEET.map(input).join('') + `<details style="grid-column:1/-1"><summary>양식 엑셀용 추가 칸 (비워 두면 자동)</summary><div class="grid">${EXTRA.map(input).join('')}</div></details><datalist id="malls"></datalist>`;
 }
 const f = () => $('f').elements;
 function resetForm() {
@@ -146,7 +161,9 @@ $('f').onsubmit = e => {
   const old = records.find(x => x.id === editing);
   if (!old && records.some(x => sameItem(x, r)) && !confirm('같은 날짜, 주문번호, 상품이 이미 있습니다. 그래도 저장할까요?')) return;
   if (old) Object.assign(old, r); else records.push({ ...r, id: uid(), added: Date.now() });
-  save(); resetForm(); $('month').value = monthOf(r); render();
+  save(); resetForm(); $('month').value = monthOf(r);
+  if (company && companyOf(r) !== company) company = companyOf(r);
+  mallFilter = ''; render();
   if (![...$('month').options].some(o => o.selected)) $('month').value = monthOf(r);
   render(); toast('저장했습니다'); f().name.focus();
 };
@@ -188,7 +205,7 @@ $('import').onclick = () => {
   });
   save();
   $('paste').value = bad.map(c => c.map(v => /[\t\n"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v).join('\t')).join('\n');
-  if (added) $('month').value = '';
+  if (added) { $('month').value = ''; company = ''; mallFilter = ''; }
   render();
   alert(`${added}건 추가${dup ? `, 이미 있는 ${dup}건 건너뜀` : ''}${bad.length ? `\n${bad.length}줄은 넣지 못해 입력칸에 남겼습니다 (날짜나 쇼핑몰이 없거나 주문번호가 1.6E+13 형태).` : ''}`);
 };
@@ -218,7 +235,14 @@ $('list').onclick = e => {
 };
 $('copyall').onclick = () => { const rows = visible(); copy(rows.slice().reverse().map(rowTsv).join('\n'), `${rows.length}줄을 복사했습니다`); };
 $('tiles').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { filter = b.dataset.f; render(); } };
-$('month').onchange = () => { $('links').innerHTML = ''; render(); };
+$('month').onchange = () => { mallFilter = ''; $('links').innerHTML = ''; render(); };
+$('tabs').onclick = e => {
+  const b = e.target.closest('[data-co]'); if (!b) return;
+  company = b.dataset.co; mallFilter = ''; $('links').innerHTML = '';
+  if (!editing) f().mall.value = '';
+  render();
+};
+$('bars').onclick = e => { const b = e.target.closest('[data-mall]'); if (b) { mallFilter = mallFilter === b.dataset.mall ? '' : b.dataset.mall; render(); } };
 $('q').oninput = render;
 
 function download(href, name) { const a = document.createElement('a'); a.href = href; a.download = name; document.body.append(a); a.click(); a.remove(); }
@@ -248,8 +272,9 @@ $('excel').onclick = async () => {
   $('links').innerHTML = '';
   const month = $('month').value;
   if (!month) return alert('위에서 월을 먼저 골라 주세요.');
-  const recs = inMonth().map(toForm), done = new Set(), out = new XMLSerializer();
-  for (const co of COMPANIES) {
+  const wanted = company && company !== '미분류' ? [company] : COMPANIES;
+  const recs = inPeriod().filter(r => !company || companyOf(r) === company).map(toForm), done = new Set(), out = new XMLSerializer();
+  for (const co of wanted) {
     const book = await openBook(Uint8Array.from(atob(TEMPLATES[co]), c => c.charCodeAt(0)));
     let n = 0;
     for (const sheet of book.sheets) {
