@@ -7,7 +7,7 @@
 <style>
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{font:14px/1.5 "Malgun Gothic",system-ui,sans-serif;margin:0;background:#f4f6fa;color:#1d2330}
-main{max-width:1400px;margin:0 auto;padding:18px}
+main{max-width:1900px;margin:0 auto;padding:18px}
 header{display:flex;gap:12px;align-items:center;flex-wrap:wrap}h1{font-size:20px;margin:0;margin-right:auto}
 input,select,textarea{font:inherit;padding:6px 8px;border:1px solid #c3cad6;border-radius:6px;background:#fff}
 button{font:inherit;font-weight:700;background:#1f5eff;color:#fff;border:0;border-radius:8px;padding:7px 14px;cursor:pointer}
@@ -34,6 +34,12 @@ dialog{border:0;border-radius:12px;padding:20px 22px;max-width:420px;white-space
 dialog div{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}#state{margin-top:8px}
 #sellerbox{border:2px solid #d0021b;background:#fff5f5}#sellerbox summary{color:#d0021b;font-size:16px}
 td select,td input[data-field]{padding:3px 5px;font-size:13px}
+.split{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:12px;align-items:start}
+@media(max-width:1100px){.split{grid-template-columns:minmax(0,1fr)}}
+#exbox{border:2px solid #7c3aed;background:#f8f5ff;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+#exbox h2{margin:0 0 8px;font-size:16px;color:#6d28d9}.ex{background:#fff;border:1px solid #ddd0fb;border-radius:8px;padding:8px 10px;margin-top:8px}
+.ex [data-k]{cursor:copy}.ex [data-k]:hover{background:#e3ecff}.ex p{margin:2px 0}.ex small{color:#5b6478}
+.ok{background:#0a8a5f}.no{background:#6b7280}.done,.cancel{display:inline-block;border-radius:5px;padding:2px 9px;font-weight:700;color:#fff;margin-right:6px}.done{background:#0a8a5f}.cancel{background:#6b7280}
 #seller{margin-top:8px;max-height:320px;overflow:auto}#seller td.why{white-space:normal;min-width:260px;font-weight:700}
 tr.seller td{background:#ffe3e3}tr.seller td:first-child{box-shadow:inset 5px 0 0 #d0021b}
 .badge{background:#d0021b;color:#fff;border-radius:5px;padding:1px 7px;font-size:12px;font-weight:700;margin-right:6px}
@@ -52,6 +58,7 @@ tr.seller td{background:#ffe3e3}tr.seller td:first-child{box-shadow:inset 5px 0 
 <nav class="tabs" id="tabs"></nav>
 <div id="links"></div>
 <div class="tiles" id="tiles"></div>
+<div class="split"><div>
 <div class="card" id="listbox">
 <header><b id="count" style="margin-right:auto"></b><input id="q" placeholder="이름, 주문번호, 송장번호 검색" size="30">
 <button class="sub" id="copyall">보이는 목록 전체 복사</button></header>
@@ -60,6 +67,8 @@ tr.seller td{background:#ffe3e3}tr.seller td:first-child{box-shadow:inset 5px 0 
 <div class="wrap"><table id="list"></table></div></div>
 
 <details class="card" id="sellerbox" open><summary id="sellertitle"></summary><div id="seller"></div></details>
+</div>
+<aside class="card" id="exbox"><h2 id="extitle"></h2><div id="exch"></div></aside></div>
 <details class="card" open><summary>쇼핑몰별 건수 (누르면 그 쇼핑몰만 보기)</summary><div class="bars" id="bars" style="margin-top:10px"></div></details>
 
 <details class="card" id="addbox" open><summary id="title">접수 등록</summary>
@@ -185,7 +194,9 @@ const inPeriod = () => alive().filter(r => !$('month').value || monthOf(r) === $
 const inCompany = () => company ? inPeriod().filter(r => r.moved && companyOf(r) === company) : alive().filter(r => !r.moved || $('showmoved').checked);
 const inMonth = () => inCompany().filter(r => !mallFilter || r.mall === mallFilter);
 const isSeller = r => r.fee === '판매자';
-const FILTERS = [['all', '접수', () => true], ['ret', '반품', r => !r.cs.includes('교환') && r.cs !== '심의'], ['exc', '교환', r => r.cs.includes('교환')],
+// 직접 고른 반품/교환 값이 있으면 그것이 우선 (교환취소하면 반품이 된다)
+const isExchange = r => r.kind ? r.kind === '교환' : r.cs.includes('교환');
+const FILTERS = [['all', '접수', () => true], ['ret', '반품', r => !isExchange(r) && r.cs !== '심의'], ['exc', '교환', r => isExchange(r)],
   ['seller', '판매자 부담', r => r.fee === '판매자'], ['todo', '반품등록 안 됨', r => !r.registered], ['review', '심의', r => (r.cs + r.reason + r.memo).includes('심의')]];
 
 function visible() {
@@ -217,6 +228,13 @@ function render() {
   const SHOW = ['date', 'mall', 'name', 'product', 'order', 'cs', 'reason', 'memo'];
   $('seller').innerHTML = `<table><tr>${SHOW.map(k => `<th>${LABEL[k]}</th>`).join('')}<th>반품등록</th></tr>${sellers.map(r =>
     `<tr data-id="${r.id}">${SHOW.map(k => `<td data-k="${k}"${k === 'reason' || k === 'memo' ? ' class="why"' : ''}>${esc(r[k])}</td>`).join('')}<td><input type="checkbox" data-mark="registered" ${r.registered ? 'checked' : ''}></td></tr>`).join('')}</table>`;
+  const exchanges = month.filter(isExchange).sort((a, b) => b.date.localeCompare(a.date) || b.added - a.added);
+  $('extitle').textContent = `🔁 교환 ${exchanges.length}건`;
+  const line = (r, k) => `<span data-k="${k}">${esc(r[k])}</span>`;
+  $('exch').innerHTML = exchanges.map(r => `<div class="ex" data-id="${r.id}">
+    <p><small>${esc(r.date.slice(5).replace('-', '/'))} · ${esc(r.mall)}</small>${isSeller(r) ? ' <span class="badge">판매자</span>' : ''}</p>
+    <p><b>${line(r, 'name')}</b> ${line(r, 'product')}</p><p>${line(r, 'order')}</p><p><small>${esc(r.cs)} · </small>${line(r, 'reason')}</p>
+    <p>${r.moved ? exButtons(r) : '<button data-act="move">확인 → 옮기기</button>'}</p></div>`).join('') || '<p>교환건이 없습니다.</p>';
   const rows = visible();
   $('count').textContent = `${rows.length}건`;
   // 칸에 글을 쓰는 중이면 목록을 다시 그리지 않는다
@@ -231,13 +249,16 @@ function render() {
 }
 
 const FORM_HEAD = ['쇼핑몰', '쇼핑몰주문번호', '수령자명', '반품/교환 여부', '귀책사유', '결제방식', '정산여부', '특이사항'];
+const exButtons = r => r.exState
+  ? `<span class="${r.exState === '완료' ? 'done' : 'cancel'}">교환${r.exState}</span><button class="sub" data-act="exundo">다시 선택</button>`
+  : '<button class="ok" data-act="exdone">교환완료</button> <button class="no" data-act="excancel">교환취소</button>';
 function companyTable(rows) {
   const copyCell = v => `<td data-copy="${esc(v)}" style="cursor:copy">${esc(v)}</td>`;
   const pick = (field, value) => `<td><select data-field="${field}">${[...new Set([...OPTIONS[field].filter(Boolean), value])].map(o => `<option${o === value ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></td>`;
   const write = (field, value, size) => `<td><input data-field="${field}" value="${esc(value)}" size="${size}"></td>`;
-  return `<tr>${FORM_HEAD.map(h => `<th>${h}</th>`).join('')}<th></th></tr>` + rows.map(r => {
+  return `<tr>${FORM_HEAD.map(h => `<th>${h}</th>`).join('')}<th>교환 처리</th><th></th></tr>` + rows.map(r => {
     const x = toForm(r, 0);
-    return `<tr data-id="${r.id}"${isSeller(r) ? ' class="seller"' : ''}>${copyCell(r.mall)}${copyCell(r.order)}${copyCell(r.name)}${pick('kind', x.kind)}${pick('fault', x.fault)}${pick('pay', x.pay)}${write('paidOn', x.paidOn, 8)}${write('note', x.note, 22)}<td><button class="sub" data-act="row">줄복사</button> <button class="sub" data-act="back">접수로 되돌리기</button> <button class="sub" data-act="edit">수정</button> <button class="sub" data-act="del">삭제</button></td></tr>`;
+    return `<tr data-id="${r.id}"${isSeller(r) ? ' class="seller"' : ''}>${copyCell(r.mall)}${copyCell(r.order)}${copyCell(r.name)}${pick('kind', x.kind)}${pick('fault', x.fault)}${pick('pay', x.pay)}${write('paidOn', x.paidOn, 8)}${write('note', x.note, 22)}<td>${x.kind === '교환' || r.exState ? exButtons(r) : ''}</td><td><button class="sub" data-act="row">줄복사</button> <button class="sub" data-act="back">접수로 되돌리기</button> <button class="sub" data-act="edit">수정</button> <button class="sub" data-act="del">삭제</button></td></tr>`;
   }).join('');
 }
 /** 회사 양식의 열 순서 (엠티·피파는 상품주문번호 열이 있다) */
@@ -327,8 +348,8 @@ async function copy(text, label) {
 }
 const cellTsv = v => /[\t\n"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 const rowTsv = r => SHEET.map(([k]) => cellTsv(String(r[k] || ''))).join('\t');
-$('list').onclick = $('seller').onclick = e => {
-  const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+$('list').onclick = $('seller').onclick = $('exch').onclick = e => {
+  const tr = e.target.closest('[data-id]'); if (!tr) return;
   if (e.target.dataset.copy) return copy(e.target.dataset.copy, `복사: ${e.target.dataset.copy.slice(0, 40)}`);
   if (e.target.matches('select, input[data-field]')) return;
   if (e.target.dataset.act !== 'row' && !e.target.dataset.k && loading()) return;
@@ -340,6 +361,13 @@ $('list').onclick = $('seller').onclick = e => {
     if (co === '미분류') return tell(`"${r.mall}"은(는) 어느 회사인지 알 수 없는 쇼핑몰 이름입니다. "수정"에서 쇼핑몰 이름을 고친 뒤 옮겨 주세요.`);
     r.moved = today(); save(); render(); toast(`${r.name} 건을 ${NAMES[co]} ${+r.date.slice(5, 7)}월로 옮겼습니다`);
   } else if (act === 'back') { if (loading()) return; r.moved = ''; save(); render(); toast('접수 칸으로 되돌렸습니다'); }
+  else if (act === 'exdone' || act === 'excancel' || act === 'exundo') {
+    if (loading()) return;
+    if (act === 'excancel') { r.exState = '취소'; r.kind = '반품'; toast(`${r.name} 건은 교환취소되어 반품으로 바뀌었습니다`); }
+    else if (act === 'exdone') r.exState = '완료';
+    else { if (r.exState === '취소') r.kind = '교환'; r.exState = ''; }
+    save(); render();
+  }
   else if (act === 'row') copy(lineOf(r), '한 줄을 복사했습니다');
   else if (act === 'del') ask(`${r.name} ${r.order} 건을 삭제할까요?`).then(ok => { if (!ok) return; records = records.map(x => x.id === r.id ? { ...x, deleted: today() } : x); save(); if (editing === r.id) resetForm(); render(); });
   else if (act === 'edit') {
