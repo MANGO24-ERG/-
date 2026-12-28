@@ -56,6 +56,8 @@ tr.seller td{background:#ffe3e3}tr.seller td:first-child{box-shadow:inset 5px 0 
 #retlinks a{width:180px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:10px;color:#fff;font-weight:700;font-size:14px;text-decoration:none}
 @media(max-width:900px){#retlinks{margin-right:0}}
 #list tr.day td{background:#1e293b;color:#fff;font-weight:700;font-size:15px;padding:7px 12px;text-align:left}
+#list tr.exok:not(.seller) td{background:#d9f5e6}#list tr.exok:not(.seller) td:first-child{box-shadow:inset 6px 0 0 #0a7d55}
+#list tr.exok .done{display:inline-block;font-size:14px;padding:4px 10px;margin:2px 0}
 </style>
 <main>
 <header><h1>교환·반품 접수 대시보드</h1>
@@ -243,7 +245,7 @@ function render() {
   const SHOW = ['date', 'mall', 'name', 'product', 'order', 'cs', 'reason', 'memo'];
   $('seller').innerHTML = `<table><tr>${SHOW.map(k => `<th>${LABEL[k]}</th>`).join('')}<th>반품등록</th></tr>${sellers.map(r =>
     `<tr data-id="${r.id}">${SHOW.map(k => `<td data-k="${k}"${k === 'reason' || k === 'memo' ? ' class="why"' : ''}>${esc(r[k])}</td>`).join('')}<td><input type="checkbox" data-mark="registered" ${isReg(r) ? 'checked' : ''}></td></tr>`).join('')}</table>`;
-  const exchanges = month.filter(isExchange).sort((a, b) => b.date.localeCompare(a.date) || b.added - a.added);
+  const exchanges = month.filter(r => isExchange(r) && r.exState !== '완료').sort((a, b) => b.date.localeCompare(a.date) || b.added - a.added);
   $('extitle').textContent = `🔁 교환 ${exchanges.length}건`;
   const line = (r, k) => `<span data-k="${k}">${esc(r[k])}</span>`;
   $('exch').innerHTML = exchanges.map(r => `<div class="ex" data-id="${r.id}">
@@ -263,14 +265,15 @@ function render() {
     : '칸을 누르면 그 내용이 복사됩니다. <b>줄복사</b>는 접수내역 순서 그대로 복사해서 시트에 붙여넣을 수 있습니다.';
   if (company) $('list').innerHTML = companyTable(rows); else
   $('list').innerHTML = `<tr><th></th><th>반품등록</th><th>검수</th>${COLS.map(k => `<th>${LABEL[k]}</th>`).join('')}<th>특이사항</th><th></th></tr>` + byDay(rows, COLS.length + 5, r =>
-    `<tr data-id="${r.id}"${isSeller(r) ? ' class="seller"' : ''}><td>${isSeller(r) ? '<span class="badge">판매자</span>' : ''}${r.moved ? '<button class="sub" data-act="back">접수로 되돌리기</button>' : '<button data-act="move">확인 → 옮기기</button>'} <button class="sub" data-act="row">줄복사</button></td><td><input type="checkbox" data-mark="registered" ${isReg(r) ? 'checked' : ''}></td><td><input type="checkbox" data-mark="checked" ${r.checked ? 'checked' : ''}></td>${
+    `<tr data-id="${r.id}" class="${rowClass(r)}"><td>${isSeller(r) ? '<span class="badge">판매자</span>' : ''}${r.moved ? '<button class="sub" data-act="back">접수로 되돌리기</button>' : '<button data-act="move">확인 → 옮기기</button>'} <button class="sub" data-act="row">줄복사</button></td><td><input type="checkbox" data-mark="registered" ${isReg(r) ? 'checked' : ''}></td><td><input type="checkbox" data-mark="checked" ${r.checked ? 'checked' : ''}></td>${
       [...COLS, 'memo'].map(k => `<td data-k="${k}" title="${esc(r[k])}"${k === 'reason' || k === 'memo' || k === 'product' ? ' class="long"' : ''}>${esc(r[k])}</td>`).join('')
     }<td><button class="sub" data-act="edit">수정</button> <button class="sub" data-act="del">삭제</button></td></tr>`);
 }
 
 const FORM_HEAD = ['쇼핑몰', '쇼핑몰주문번호', '수령자명', '반품/교환 여부', '귀책사유', '결제방식', '정산여부', '특이사항'];
+const rowClass = r => [isSeller(r) && 'seller', r.exState === '완료' && 'exok'].filter(Boolean).join(' ');
 const exButtons = r => r.exState
-  ? `<span class="${r.exState === '완료' ? 'done' : 'cancel'}">교환${r.exState}</span><button class="sub" data-act="exundo">다시 선택</button>`
+  ? `<span class="${r.exState === '완료' ? 'done' : 'cancel'}">${r.exState === '완료' ? '✅ ' : ''}교환${r.exState}</span><button class="sub" data-act="exundo">다시 선택</button>`
   : '<button class="ok" data-act="exdone">교환완료</button> <button class="no" data-act="excancel">교환취소</button>';
 /** 날짜(최신 순으로 정렬된 rows)가 바뀔 때마다 구분 줄을 끼워 넣는다 */
 function dayLabel(d) { return d ? `${+d.slice(5, 7)}월 ${+d.slice(8)}일 (${'일월화수목금토'[new Date(d + 'T00:00').getDay()]})` : '날짜 없음'; }
@@ -284,7 +287,7 @@ function companyTable(rows) {
   const write = (field, value, size) => `<td><input data-field="${field}" value="${esc(value)}" size="${size}"></td>`;
   return `<tr>${FORM_HEAD.map(h => `<th>${h}</th>`).join('')}<th>반품등록</th><th>교환 처리</th><th></th></tr>` + byDay(rows, FORM_HEAD.length + 3, r => {
     const x = toForm(r, 0);
-    return `<tr data-id="${r.id}"${isSeller(r) ? ' class="seller"' : ''}>${copyCell(r.mall)}${copyCell(r.order)}${copyCell(r.name)}${pick('kind', x.kind)}${pick('fault', x.fault)}${pick('pay', x.pay)}${write('paidOn', x.paidOn, 6)}${write('note', x.note, 11)}<td><select class="reg ${isReg(r) ? 'yes' : 'no'}" data-field="registered"><option value="Y"${isReg(r) ? ' selected' : ''}>YES</option><option value="N"${isReg(r) ? '' : ' selected'}>NO</option></select></td><td>${x.kind === '교환' || r.exState ? exButtons(r) : ''}</td><td><button class="sub" data-act="row">줄복사</button> <button class="sub" data-act="back">접수로 되돌리기</button> <button class="sub" data-act="edit">수정</button> <button class="sub" data-act="del">삭제</button></td></tr>`;
+    return `<tr data-id="${r.id}" class="${rowClass(r)}">${copyCell(r.mall)}${copyCell(r.order)}${copyCell(r.name)}${pick('kind', x.kind)}${pick('fault', x.fault)}${pick('pay', x.pay)}${write('paidOn', x.paidOn, 6)}${write('note', x.note, 11)}<td><select class="reg ${isReg(r) ? 'yes' : 'no'}" data-field="registered"><option value="Y"${isReg(r) ? ' selected' : ''}>YES</option><option value="N"${isReg(r) ? '' : ' selected'}>NO</option></select></td><td>${x.kind === '교환' || r.exState ? exButtons(r) : ''}</td><td><button class="sub" data-act="row">줄복사</button> <button class="sub" data-act="back">접수로 되돌리기</button> <button class="sub" data-act="edit">수정</button> <button class="sub" data-act="del">삭제</button></td></tr>`;
   });
 }
 /** 회사 양식의 열 순서 (엠티·피파는 상품주문번호 열이 있다) */
