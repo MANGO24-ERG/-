@@ -36,7 +36,8 @@ dialog div{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}#state{
 td select,td input[data-field]{padding:3px 5px;font-size:13px}
 .split{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:12px;align-items:start}
 @media(max-width:1100px){.split{grid-template-columns:minmax(0,1fr)}}
-#exbox{border:2px solid #7c3aed;background:#f8f5ff;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+#exbox{border:2px solid #7c3aed;background:#f8f5ff;max-height:48vh;overflow:auto}
+#paybox{border:2px solid #0a8a5f;background:#f1fbf6;max-height:60vh;overflow:auto}#paybox h2{margin:0 0 4px;font-size:16px;color:#067049}#paybox .ex{border-color:#bfe8d5}.done.wait{background:#d97706}
 #exbox h2{margin:0 0 8px;font-size:16px;color:#6d28d9}.ex{background:#fff;border:1px solid #ddd0fb;border-radius:8px;padding:8px 10px;margin-top:8px}
 .ex [data-k]{cursor:copy}.ex [data-k]:hover{background:#e3ecff}.ex p{margin:2px 0}.ex small{color:#5b6478}
 .ok{background:#0a8a5f}.no{background:#6b7280}.done,.cancel{display:inline-block;border-radius:5px;padding:2px 9px;font-weight:700;color:#fff;margin-right:6px}.done{background:#0a8a5f}.cancel{background:#6b7280}
@@ -68,7 +69,7 @@ tr.seller td{background:#ffe3e3}tr.seller td:first-child{box-shadow:inset 5px 0 
 
 <details class="card" id="sellerbox" open><summary id="sellertitle"></summary><div id="seller"></div></details>
 </div>
-<aside class="card" id="exbox"><h2 id="extitle"></h2><div id="exch"></div></aside></div>
+<aside><section class="card" id="paybox"><h2 id="paytitle"></h2><div id="pays"></div></section><section class="card" id="exbox"><h2 id="extitle"></h2><div id="exch"></div></section></aside></div>
 <details class="card" open><summary>쇼핑몰별 건수 (누르면 그 쇼핑몰만 보기)</summary><div class="bars" id="bars" style="margin-top:10px"></div></details>
 
 <details class="card" id="addbox" open><summary id="title">접수 등록</summary>
@@ -235,6 +236,12 @@ function render() {
     <p><small>${esc(r.date.slice(5).replace('-', '/'))} · ${esc(r.mall)}</small>${isSeller(r) ? ' <span class="badge">판매자</span>' : ''}</p>
     <p><b>${line(r, 'name')}</b> ${line(r, 'product')}</p><p>${line(r, 'order')}</p><p><small>${esc(r.cs)} · </small>${line(r, 'reason')}</p>
     <p>${r.moved ? exButtons(r) : '<button data-act="move">확인 → 옮기기</button>'}</p></div>`).join('') || '<p>교환건이 없습니다.</p>';
+  const needPay = r => r.checked === '입금 필요';
+  const paid = month.filter(r => /입금\s*완료/.test(r.reason) || needPay(r)).sort((a, b) => needPay(b) - needPay(a) || b.date.localeCompare(a.date));
+  $('paytitle').textContent = `💰 입금완료 ${paid.filter(r => !needPay(r)).length}건${paid.some(needPay) ? ` · 입금 필요 ${paid.filter(needPay).length}건` : ''}`;
+  $('pays').innerHTML = paid.map(r => `<div class="ex" data-id="${r.id}">
+    <p><span class="${needPay(r) ? 'done wait' : 'done'}">${needPay(r) ? '입금 필요' : '입금완료'}</span><small>${esc(r.date.slice(5).replace('-', '/'))} · ${esc(r.mall)}</small></p>
+    <p><b>${line(r, 'name')}</b> ${line(r, 'order')}</p><p><small>${line(r, 'reason')}</small></p></div>`).join('') || '<p>입금 건이 없습니다.</p>';
   const rows = visible();
   $('count').textContent = `${rows.length}건`;
   // 칸에 글을 쓰는 중이면 목록을 다시 그리지 않는다
@@ -348,7 +355,7 @@ async function copy(text, label) {
 }
 const cellTsv = v => /[\t\n"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 const rowTsv = r => SHEET.map(([k]) => cellTsv(String(r[k] || ''))).join('\t');
-$('list').onclick = $('seller').onclick = $('exch').onclick = e => {
+$('list').onclick = $('seller').onclick = $('exch').onclick = $('pays').onclick = e => {
   const tr = e.target.closest('[data-id]'); if (!tr) return;
   if (e.target.dataset.copy) return copy(e.target.dataset.copy, `복사: ${e.target.dataset.copy.slice(0, 40)}`);
   if (e.target.matches('select, input[data-field]')) return;
