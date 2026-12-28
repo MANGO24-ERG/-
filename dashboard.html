@@ -47,6 +47,7 @@ tr.seller td{background:#ffe3e3}tr.seller td:first-child{box-shadow:inset 5px 0 
 <label id="monthbox" style="flex-direction:row;gap:6px;align-items:center">월 <select id="month"></select></label>
 <button id="excel">이 달 양식 엑셀 3개 만들기</button></header>
 <div id="state" class="warn"></div>
+<div class="card" id="syncbox" hidden><button class="sub" id="syncnow">구글 시트에서 지금 가져오기</button> <span id="syncmsg"></span></div>
 <nav class="tabs" id="tabs"></nav>
 <div id="links"></div>
 <div class="tiles" id="tiles"></div>
@@ -157,7 +158,7 @@ async function connect() {
     for (const d of snap.docs) { const r = { ...d.data(), id: d.id }; map.set(d.id, r); synced.set(d.id, stable(r)); }
     for (const [id, r] of pending) if (r) map.set(id, { ...r }); else map.delete(id);
     records = [...map.values()];
-    if (!snap.metadata.fromCache) { ready = true; if (!pending.size) $('state').textContent = ''; }
+    if (!snap.metadata.fromCache) { const first = !ready; ready = true; if (first) setTimeout(connectSheet, 0); if (!pending.size) $('state').textContent = ''; }
     render();
   }, e => { ready = false; $('state').textContent = `기록을 불러오지 못했습니다 (${e.code}).`; });
 }
@@ -177,9 +178,10 @@ function isoDate(v) {
   return mo >= 1 && mo <= 12 && d >= 1 && d <= 31 ? `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}` : '';
 }
 const monthOf = r => r.date.slice(0, 7);
-const inPeriod = () => records.filter(r => !$('month').value || monthOf(r) === $('month').value);
+const alive = () => records.filter(r => !r.deleted);
+const inPeriod = () => alive().filter(r => !$('month').value || monthOf(r) === $('month').value);
 // 접수 칸(company '')은 아직 옮기지 않은 건을 달과 상관없이, 회사 칸은 확인해서 옮긴 건만 보여 준다
-const inCompany = () => company ? inPeriod().filter(r => r.moved && companyOf(r) === company) : records.filter(r => !r.moved || $('showmoved').checked);
+const inCompany = () => company ? inPeriod().filter(r => r.moved && companyOf(r) === company) : alive().filter(r => !r.moved || $('showmoved').checked);
 const inMonth = () => inCompany().filter(r => !mallFilter || r.mall === mallFilter);
 const isSeller = r => r.fee === '판매자';
 const FILTERS = [['all', '접수', () => true], ['ret', '반품', r => !r.cs.includes('교환') && r.cs !== '심의'], ['exc', '교환', r => r.cs.includes('교환')],
@@ -191,12 +193,12 @@ function visible() {
     .sort((a, b) => b.date.localeCompare(a.date) || b.added - a.added);
 }
 function render() {
-  const months = [...new Set([today().slice(0, 7), ...records.map(monthOf)])].filter(Boolean).sort().reverse();
+  const months = [...new Set([today().slice(0, 7), ...alive().map(monthOf)])].filter(Boolean).sort().reverse();
   const cur = $('month').options.length ? $('month').value : today().slice(0, 7);
   $('month').innerHTML = months.map(m => `<option value="${m}">${m.slice(0, 4)}년 ${+m.slice(5)}월</option>`).join('') + '<option value="">전체 기간</option>';
   $('month').value = months.includes(cur) || cur === '' ? cur : months[0];
   const period = inPeriod();
-  $('tabs').innerHTML = ['', ...COMPANIES].map(k => `<button class="tab${company === k ? ' on' : ''}" style="--c:${COLOR[k]}" data-co="${k}">${NAMES[k]}<small>${k ? period.filter(r => r.moved && companyOf(r) === k).length : records.filter(r => !r.moved).length}건</small></button>`).join('<span></span>');
+  $('tabs').innerHTML = ['', ...COMPANIES].map(k => `<button class="tab${company === k ? ' on' : ''}" style="--c:${COLOR[k]}" data-co="${k}">${NAMES[k]}<small>${k ? period.filter(r => r.moved && companyOf(r) === k).length : alive().filter(r => !r.moved).length}건</small></button>`).join('<span></span>');
   $('monthbox').style.visibility = company ? '' : 'hidden';
   $('excel').hidden = !company;
   $('movedbox').hidden = !!company;
@@ -243,7 +245,7 @@ $('f').onsubmit = async e => {
   const r = Object.fromEntries([...SHEET, ...EXTRA].map(([k]) => [k, f()[k].value.trim()]));
   r.date = r.date || today();
   const old = records.find(x => x.id === editing);
-  if (!old && records.some(x => sameItem(x, r)) && !await ask('같은 날짜, 주문번호, 상품이 이미 있습니다. 그래도 저장할까요?')) return;
+  if (!old && alive().some(x => sameItem(x, r)) && !await ask('같은 날짜, 주문번호, 상품이 이미 있습니다. 그래도 저장할까요?')) return;
   if (old) Object.assign(old, r); else records.push({ ...r, id: uid(), added: Date.now() });
   save(); resetForm(); $('month').value = monthOf(r);
   if (!old) company = '';
@@ -285,7 +287,7 @@ $('import').onclick = () => {
     r.date = isoDate(r.date) || lastDate;
     if (!r.date || !r.mall || /e\+/i.test(r.order)) { bad.push(cells); return; }
     lastDate = r.date;
-    if (records.some(x => sameItem(x, r))) { dup++; return; }
+    if (alive().some(x => sameItem(x, r))) { dup++; return; }
     records.push({ ...r, id: uid(), added: Date.now() + i }); added++;
   });
   save();
@@ -313,7 +315,7 @@ $('list').onclick = $('seller').onclick = e => {
     r.moved = today(); save(); render(); toast(`${r.name} 건을 ${NAMES[co]} ${+r.date.slice(5, 7)}월로 옮겼습니다`);
   } else if (act === 'back') { if (loading()) return; r.moved = ''; save(); render(); toast('접수 칸으로 되돌렸습니다'); }
   else if (act === 'row') copy(rowTsv(r), '한 줄을 복사했습니다');
-  else if (act === 'del') ask(`${r.name} ${r.order} 건을 삭제할까요?`).then(ok => { if (!ok) return; records = records.filter(x => x.id !== r.id); save(); if (editing === r.id) resetForm(); render(); });
+  else if (act === 'del') ask(`${r.name} ${r.order} 건을 삭제할까요?`).then(ok => { if (!ok) return; records = records.map(x => x.id === r.id ? { ...x, deleted: today() } : x); save(); if (editing === r.id) resetForm(); render(); });
   else if (act === 'edit') {
     editing = r.id; [...SHEET, ...EXTRA].forEach(([key]) => {
       const el = f()[key], v = r[key] || '';
@@ -336,6 +338,72 @@ $('tabs').onclick = e => {
 $('bars').onclick = e => { const b = e.target.closest('[data-mall]'); if (b) { mallFilter = mallFilter === b.dataset.mall ? '' : b.dataset.mall; render(); } };
 $('q').oninput = render;
 $('showmoved').onchange = render;
+
+// ---- 구글 시트 "접수내역" 자동 가져오기 (읽기만 한다) ----
+const SHEET_ID = '160Ovul6-ukHRPaKEkzLfvjPDiB5yGbcT_MwdAd4KVZU';
+const SINCE = '2026-12-01';
+let mcp = null, syncing = false;
+const keyOf = r => [r.date, r.order || `${r.mall}|${r.name}`, r.product].join('|');
+const hash = t => { let a = 2166136261, b = 5381; for (const c of t) { a = Math.imul(a ^ c.charCodeAt(0), 16777619); b = Math.imul(b, 33) ^ c.charCodeAt(0); } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
+function sheetRecords(values) {
+  if (clean((values[0] || [])[6]) !== '주문번호') throw new Error('접수내역 탭의 열 순서가 바뀌었습니다.');
+  let lastDate = ''; const out = [];
+  for (const cells of values.slice(1)) {
+    const r = Object.fromEntries([...SHEET, ...EXTRA].map(([k]) => [k, '']));
+    SHEET.forEach(([k], j) => { r[k] = clean(cells[j]); });
+    r.date = isoDate(r.date) || lastDate; lastDate = r.date;
+    if (r.mall && (r.order || r.name) && r.date >= SINCE && !/e\+/i.test(r.order)) out.push(r);
+  }
+  return out;
+}
+/** 새 줄은 추가하고, 이미 있는 건은 빈 칸만 시트 값으로 채운다 */
+function merge(incoming) {
+  const have = new Map();
+  records.forEach(r => { have.set(keyOf(r), r); if (r.src) have.set(r.src, r); });
+  let added = 0, filled = 0;
+  for (const row of incoming) {
+    const key = keyOf(row), old = have.get(key);
+    if (!old) {
+      const r = { ...row, id: 's_' + hash(key), src: key, added: Date.now() };
+      records.push(r); have.set(key, r); added++;
+    } else if (!old.deleted) {
+      let changed = false;
+      for (const [k] of SHEET) if (!old[k] && row[k]) { old[k] = row[k]; changed = true; }
+      if (changed) filled++;
+      old.src = old.src || key;
+    }
+  }
+  return { added, filled };
+}
+const SYNC_ERRORS = { needs_reauth: 'Google Sheets 연결이 만료됐습니다. claude.ai 설정의 커넥터에서 다시 로그인해 주세요.',
+  server_not_connected: 'claude.ai에 Google Sheets 커넥터가 연결돼 있지 않습니다.', consent_required: '시트 읽기를 허용해야 가져올 수 있습니다. 버튼을 다시 눌러 주세요.' };
+async function sync(manual) {
+  if (syncing || !mcp || !ready) { if (manual && !mcp) $('syncmsg').textContent = '이 화면에서는 시트에 연결할 수 없습니다.'; return; }
+  syncing = true; $('syncmsg').textContent = '시트 확인 중…';
+  try {
+    const res = await mcp.callTool('Google Sheets', 'get_values', { spreadsheetId: SHEET_ID, range: "'접수내역'!A:P" });
+    let data = res.payload;
+    if (typeof data === 'string') data = JSON.parse(data);
+    if (!data || !Array.isArray(data.values)) throw new Error('시트 내용을 받지 못했습니다.');
+    const before = records.map(stable).join();
+    const { added, filled } = merge(sheetRecords(data.values));
+    if (records.map(stable).join() !== before) { const links = $('links').innerHTML; save(); if (!added && !filled) $('links').innerHTML = links; render(); }
+    const now = new Date();
+    $('syncmsg').textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} 확인 · 새 접수 ${added}건${filled ? `, 빈 칸 채움 ${filled}건` : ''} (2분마다 자동 확인)`;
+    if (added) toast(`시트에서 새 접수 ${added}건을 가져왔습니다`);
+  } catch (e) {
+    $('syncmsg').textContent = SYNC_ERRORS[e.code] || `시트를 가져오지 못했습니다 (${e.code || e.message})`;
+  }
+  syncing = false;
+}
+async function connectSheet() {
+  $('syncbox').hidden = false;
+  mcp = await window.claude.use('mcp');
+  sync();
+  setInterval(() => { if (!document.hidden) sync(); }, 120000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+}
+$('syncnow').onclick = () => sync(true);
 
 const blobs = new Map();
 async function deliver(name, blob) {
