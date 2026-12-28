@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>교환·반품 정산 자동 입력</title>
+<style>
+body{font:15px/1.6 "Malgun Gothic",system-ui,sans-serif;max-width:860px;margin:32px auto;padding:0 16px;color:#1d2330}
+h1{font-size:22px}fieldset{border:1px solid #d5dae3;border-radius:10px;margin:0 0 14px;padding:12px 16px}legend{font-weight:700}
+button{font:inherit;font-weight:700;background:#1f5eff;color:#fff;border:0;border-radius:8px;padding:10px 22px;cursor:pointer}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border:1px solid #d5dae3;padding:4px 8px;text-align:left}
+#msg{color:#b00020;font-weight:700;white-space:pre-line}a.dl{display:inline-block;margin:0 12px 8px 0;font-weight:700}
+</style>
+<h1>교환·반품 정산 자동 입력</h1>
+<p>파일은 인터넷으로 보내지 않고 이 컴퓨터 안에서만 처리합니다. 원본 파일은 바뀌지 않고 새 파일이 만들어집니다.</p>
+<fieldset><legend>1. 구글 시트 파일</legend>
+<p>"온라인 교환/반품/심의" 시트에서 <b>파일 → 다운로드 → Microsoft Excel(.xlsx)</b> 로 받은 파일을 선택하세요.</p>
+<input type="file" id="src" accept=".xlsx">
+<p>정산할 월 탭: <select id="tab" disabled></select></p></fieldset>
+<fieldset><legend>2. 엑셀 양식 (갓 · 엠티 · 피파, 한 번에 선택)</legend>
+<p>지난달에 쓴 파일을 그대로 넣어도 됩니다. 쇼핑몰 탭 내용은 새 달 것으로 바뀝니다. 이번 달 입금내역을 <b>입금내역</b> 탭에 먼저 붙여 두면 입금 금액과 날짜까지 채웁니다.</p>
+<input type="file" id="forms" accept=".xlsx" multiple></fieldset>
+<p><button id="run">엑셀 만들기</button></p>
+<div id="msg"></div><div id="result"></div>
+<script>/*JSZIP*/</script>
+<script>/*CORE*/</script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let source = null;
+$('src').onchange = async () => {
+  $('msg').textContent = ''; $('result').innerHTML = ''; source = null; $('tab').disabled = true;
+  try {
+    source = await openBook(await $('src').files[0].arrayBuffer());
+    const months = source.sheets.map(s => s.name).filter(n => /^\d{1,2}월$/.test(n));
+    if (!months.length) throw new Error('"11월" 같은 월 탭이 없습니다. 파일을 확인해 주세요.');
+    $('tab').innerHTML = months.map(m => `<option>${m}</option>`).join('');
+    const now = new Date();
+    let want = now.getDate() >= 25 ? now.getMonth() + 1 : (now.getMonth() || 12);
+    $('tab').value = months.includes(want + '월') ? want + '월' : months[months.length - 1];
+    $('tab').disabled = false;
+  } catch (e) { $('msg').textContent = '시트 파일을 읽지 못했습니다: ' + e.message; }
+};
+$('run').onclick = async () => {
+  $('msg').textContent = ''; $('result').innerHTML = '';
+  try {
+    const files = Array.from($('forms').files);
+    if (!source || !files.length) throw new Error('구글 시트 파일과 양식 파일을 모두 선택해 주세요.');
+    const month = parseInt($('tab').value, 10);
+    const now = new Date();
+    const year = month > now.getMonth() + 1 ? now.getFullYear() - 1 : now.getFullYear();
+    const records = (await readSource(source, $('tab').value)).map(classify);
+    records.forEach(r => { r.to = route(r.mall); });
+    const seen = new Set(), links = [], summary = [], deposits = [];
+    for (const f of files) {
+      const co = COMPANIES.find(c => f.name.includes(c));
+      if (!co) throw new Error(`"${f.name}": 파일 이름에 갓, 엠티, 피파 중 하나가 있어야 합니다.`);
+      if (seen.has(co)) throw new Error(`${co} 양식이 두 개 선택됐습니다. 하나만 선택해 주세요.`);
+      seen.add(co);
+      const { zip, counts, unmatched } = await fillForm(co, await f.arrayBuffer(), records, month);
+      unmatched.forEach(u => deposits.push({ co, ...u }));
+      const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+      links.push([`${year}${String(month).padStart(2, '0')} ${co}_교환반품.xlsx`, URL.createObjectURL(blob)]);
+      summary.push(`<tr><th>${co}</th><td>${Object.entries(counts).filter(x => x[1]).map(([t, n]) => `${esc(t)} ${n}건`).join(', ') || '0건'}</td></tr>`);
+    }
+    const missed = records.filter(r => !r.done);
+    const check = records.filter(r => r.done && r.check.length);
+    const list = (rows, why) => `<table><tr><th>시트 줄</th><th>쇼핑몰</th><th>수령인</th><th>주문번호</th><th>사유</th><th>확인할 것</th></tr>${rows.map(r =>
+      `<tr><td>${r.row}</td><td>${esc(r.mall)}</td><td>${esc(r.name)}</td><td>${esc(r.order)}</td><td>${esc(r.reason)}</td><td>${esc(why(r))}</td></tr>`).join('')}</table>`;
+    $('result').innerHTML = `<h2>만든 파일 (눌러서 저장)</h2>${links.map(([n, u]) => `<a class="dl" href="${u}" download="${n}">⬇ ${n}</a>`).join('')}
+      <table>${summary.join('')}</table><p>시트 ${records.length}건 중 ${records.length - missed.length}건을 넣었습니다.</p>
+      ${missed.length ? `<h2 style="color:#b00020">양식에 못 넣은 건 ${missed.length}건</h2>${list(missed, r => !r.to ? '모르는 쇼핑몰 이름' : `${r.to[0]} 양식을 선택하지 않았거나 "${r.to[1]}" 탭이 없음`)}` : ''}
+      ${check.length ? `<h2>확인이 필요한 건 ${check.length}건</h2>${list(check, r => r.check.join(' / '))}` : ''}
+      ${deposits.length ? `<h2>짝을 못 찾은 입금 ${deposits.length}건</h2><table><tr><th>회사</th><th>날짜</th><th>금액</th><th>내용</th></tr>${deposits.map(u =>
+        `<tr><td>${u.co}</td><td>${u.md ? `${Math.floor(u.md / 100)}/${u.md % 100}` : ''}</td><td>${u.amount.toLocaleString()}</td><td>${esc(u.text)}</td></tr>`).join('')}</table>` : ''}`;
+  } catch (e) { $('msg').textContent = e.message; }
+};
+</script>
+</html>
