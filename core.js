@@ -164,7 +164,7 @@ function matchDeposits(recs, bank) {
 }
 
 const FIELD = { '쇼핑몰주문번호': 'order', '수령자명': 'name', '반품/교환여부': 'kind', '귀책사유': 'fault', '결제방식': 'pay', '입금방식': 'pay',
-  '정산여부': 'paidOn', '특이사항': 'note', '계좌이체': 'amount', '입금자명': 'depositor' };
+  '정산여부': 'paidOn', '특이사항': 'note', '계좌이체': 'amount', '입금자명': 'depositor', '상품주문번호': 'itemOrder' };
 
 function setCell(doc, row, col, style, value) {
   const ref = colName(col) + row.getAttribute('r');
@@ -192,7 +192,7 @@ function getRow(doc, n) {
   return row;
 }
 
-const PAY_ORDER = { '계좌입금': 0, '사이트결제': 1, '차감': 2 };
+const PAY_ORDER = { '계좌입금': 0, '사이트결제': 1, '차감': 2, '동봉': 3, '생략': 4 };
 const sortRecs = a => a.sort((x, y) => PAY_ORDER[x.pay] - PAY_ORDER[y.pay] || (x.note === '보상승인' ? 0 : 1) - (y.note === '보상승인' ? 0 : 1)
   || (x.kind === '교환' ? 0 : 1) - (y.kind === '교환' ? 0 : 1) || x.date - y.date || x.row - y.row);
 

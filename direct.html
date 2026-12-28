@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>교환·반품 직접 입력</title>
+<style>
+body{font:14px/1.5 "Malgun Gothic",system-ui,sans-serif;max-width:1180px;margin:24px auto;padding:0 16px;color:#1d2330}
+h1{font-size:21px;margin:0 0 4px}fieldset{border:1px solid #d5dae3;border-radius:10px;margin:12px 0;padding:10px 14px}legend{font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px 12px}label{display:flex;flex-direction:column;font-size:12px;font-weight:700}
+input,select{font:inherit;padding:6px 8px;border:1px solid #c3cad6;border-radius:6px}
+button{font:inherit;font-weight:700;background:#1f5eff;color:#fff;border:0;border-radius:8px;padding:8px 18px;cursor:pointer}
+button.sub{background:#eef1f7;color:#1d2330;padding:3px 10px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border:1px solid #d5dae3;padding:3px 7px;text-align:left;white-space:nowrap}.wrap{overflow-x:auto}
+#msg{color:#b00020;font-weight:700}a.dl{display:inline-block;margin:8px 14px 0 0;font-weight:700}
+</style>
+<h1>교환·반품 직접 입력</h1>
+<div>한 건씩 입력하고 <b>추가</b>(또는 Enter)를 누르세요. 입력한 내용은 이 컴퓨터의 브라우저에 자동 저장되고 인터넷으로 보내지 않습니다.</div>
+<form id="f"><fieldset><legend id="title">새 건 입력</legend><div class="grid">
+<label>회사<select name="co"></select></label>
+<label>쇼핑몰<select name="tab"></select></label>
+<label>쇼핑몰주문번호<input name="order" autocomplete="off" required></label>
+<label>상품주문번호<input name="itemOrder" autocomplete="off"></label>
+<label>수령자명<input name="name" autocomplete="off" required></label>
+<label>반품/교환<select name="kind"><option>반품</option><option>교환</option><option>심의</option></select></label>
+<label>귀책사유<select name="fault"><option>구매자</option><option>판매자</option></select></label>
+<label>결제방식<select name="pay"><option>사이트결제</option><option>계좌입금</option><option>차감</option><option>동봉</option><option>생략</option></select></label>
+<label>특이사항<input name="note" list="notes" autocomplete="off"></label>
+<label>계좌이체 금액<input name="amount" type="number" min="0" step="1"></label>
+<label>입금자명<input name="depositor" autocomplete="off"></label>
+<label>정산여부(입금일)<input name="paidOn" placeholder="예: 11/5" autocomplete="off"></label>
+</div><datalist id="notes"><option>제품하자<option>오배송<option>보상승인<option>보상반려<option>전화 X 문자 X</datalist>
+<p style="margin:10px 0 0"><button id="add">추가</button> <button type="button" class="sub" id="cancel" hidden>수정 취소</button></p></fieldset></form>
+<fieldset><legend>입력한 목록 <span id="count"></span></legend><div class="wrap"><table id="list"></table></div>
+<p><button type="button" class="sub" id="clear">목록 전부 지우기 (다음 달 시작)</button></p></fieldset>
+<p>정산 월 <select id="month"></select> <button type="button" id="run">엑셀 3개 만들기</button></p>
+<div id="msg"></div><div id="links"></div>
+<script>/*JSZIP*/</script>
+<script>/*CORE*/</script>
+<script>
+const TEMPLATES = /*TEMPLATES*/null;
+const KEY = 'exchange-return-records-v1';
+const $ = id => document.getElementById(id);
+const f = $('f').elements;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const bytes = co => Uint8Array.from(atob(TEMPLATES[co]), c => c.charCodeAt(0));
+const FIELDS = ['co', 'tab', 'order', 'itemOrder', 'name', 'kind', 'fault', 'pay', 'note', 'amount', 'depositor', 'paidOn'];
+const LABELS = ['회사', '쇼핑몰', '주문번호', '상품주문번호', '수령자명', '반품/교환', '귀책', '결제방식', '특이사항', '계좌이체', '입금자명', '정산여부'];
+const tabs = {};
+let records = [], editing = -1;
+try { records = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(records)); } catch (e) { $('msg').textContent = '자동 저장이 안 됩니다. 창을 닫기 전에 엑셀을 만들어 두세요.'; } };
+const fillTabs = () => { f.tab.innerHTML = (tabs[f.co.value] || []).map(t => `<option>${esc(t)}</option>`).join(''); };
+function render() {
+  $('count').textContent = `${records.length}건`;
+  $('list').innerHTML = `<tr><th></th>${LABELS.map(l => `<th>${l}</th>`).join('')}</tr>` + records.map((r, i) =>
+    `<tr><td><button type="button" class="sub" data-edit="${i}">수정</button> <button type="button" class="sub" data-del="${i}">삭제</button></td>${FIELDS.map(k => `<td>${esc(r[k])}</td>`).join('')}</tr>`).reverse().join('');
+}
+function reset() {
+  const keep = [f.co.value, f.tab.value];
+  $('f').reset(); f.co.value = keep[0]; fillTabs(); f.tab.value = keep[1];
+  editing = -1; $('add').textContent = '추가'; $('title').textContent = '새 건 입력'; $('cancel').hidden = true;
+}
+f.co.onchange = fillTabs;
+f.fault.onchange = () => { if (f.fault.value === '판매자') f.pay.value = '차감'; else if (f.pay.value === '차감') f.pay.value = '사이트결제'; f.pay.onchange(); };
+f.pay.onchange = () => {
+  if (f.pay.value === '계좌입금') { if (!f.amount.value) f.amount.value = 6000; if (!f.depositor.value) f.depositor.value = f.name.value; }
+};
+$('f').onsubmit = e => {
+  e.preventDefault();
+  const r = Object.fromEntries(FIELDS.map(k => [k, f[k].value.trim()]));
+  const dup = records.some((x, i) => i !== editing && x.co === r.co && x.order === r.order);
+  if (dup && !confirm('같은 주문번호가 이미 있습니다. 그래도 넣을까요?')) return;
+  if (editing < 0) records.push(r); else records[editing] = r;
+  save(); reset(); render(); f.order.focus(); $('links').innerHTML = '';
+};
+$('cancel').onclick = reset;
+$('list').onclick = e => {
+  const { edit, del } = e.target.dataset;
+  if (del !== undefined && confirm('이 건을 삭제할까요?')) { records.splice(+del, 1); save(); reset(); render(); $('links').innerHTML = ''; }
+  if (edit !== undefined) {
+    editing = +edit; const r = records[editing];
+    f.co.value = r.co; fillTabs(); FIELDS.slice(1).forEach(k => { f[k].value = r[k]; });
+    $('add').textContent = '수정 저장'; $('title').textContent = '수정 중'; $('cancel').hidden = false; scrollTo(0, 0);
+  }
+};
+$('clear').onclick = () => { if (confirm('입력한 목록을 전부 지웁니다. 되돌릴 수 없습니다. 엑셀을 저장해 두셨나요?')) { records = []; save(); reset(); render(); $('links').innerHTML = ''; } };
+$('run').onclick = async () => {
+  $('msg').textContent = ''; $('links').innerHTML = '';
+  try {
+    const month = +$('month').value, now = new Date();
+    const year = month > now.getMonth() + 1 ? now.getFullYear() - 1 : now.getFullYear();
+    for (const co of COMPANIES) {
+      const recs = records.map((r, i) => ({ ...r, row: i, date: 0, check: [], amount: r.amount === '' ? '' : Number(r.amount), to: [r.co, tabKey(r.tab)] })).filter(r => r.co === co);
+      const zip = await fillBlank(co, recs);
+      const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+      const name = `${year}${String(month).padStart(2, '0')} ${co}_교환반품.xlsx`;
+      $('links').insertAdjacentHTML('beforeend', `<a class="dl" href="${URL.createObjectURL(blob)}" download="${name}">⬇ ${name} (${recs.length}건)</a>`);
+    }
+  } catch (e) { $('msg').textContent = e.message; }
+};
+async function fillBlank(co, recs) {
+  const book = await openBook(bytes(co));
+  const out = new XMLSerializer();
+  for (const sheet of book.sheets) {
+    if (SKIP_TABS.includes(sheet.name)) continue;
+    const doc = xml(await book.read(sheet.path));
+    if (writeTab(doc, book.strings, recs.filter(r => r.to[1] === tabKey(sheet.name)))) book.zip.file(sheet.path, out.serializeToString(doc));
+  }
+  let wb = await book.read('xl/workbook.xml');
+  if (!/fullCalcOnLoad/.test(wb)) wb = wb.replace('<calcPr', '<calcPr fullCalcOnLoad="1"');
+  book.zip.file('xl/workbook.xml', wb);
+  return book.zip;
+}
+(async () => {
+  f.co.innerHTML = COMPANIES.map(c => `<option>${c}</option>`).join('');
+  for (const co of COMPANIES) tabs[co] = (await openBook(bytes(co))).sheets.map(s => s.name).filter(n => !SKIP_TABS.includes(n));
+  fillTabs(); render();
+  $('month').innerHTML = Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${i + 1}월</option>`).join('');
+  const now = new Date();
+  $('month').value = now.getDate() >= 25 ? now.getMonth() + 1 : (now.getMonth() || 12);
+})();
+</script>
+</html>

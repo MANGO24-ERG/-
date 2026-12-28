@@ -23,3 +23,7 @@
 
 `core.js`(규칙), `page.html`(화면)을 고친 뒤 `python3 build.py`. 고객 정보가 든 파일은 저장소에 올리지 않습니다.
 `jszip.min.js`는 [JSZip](https://github.com/Stuk/jszip) 3.10.1 (MIT)입니다.
+
+## 직접 입력 버전
+
+구글 시트 없이 화면에 입력해 엑셀 3개를 만듭니다. `node blank.js <양식폴더> templates` 로 빈 양식을 만든 뒤 `python3 build_direct.py` 를 실행합니다. 양식과 결과 HTML은 저장소에 올리지 않습니다.
