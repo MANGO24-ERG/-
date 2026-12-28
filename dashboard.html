@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>교환·반품 접수 대시보드</title>
+<meta name="claude:search" content="온라인 쇼핑몰의 교환·반품 접수를 기록하는 대시보드입니다. 회사별 건수를 보고, 칸을 눌러 복사하고, 월말 정산 양식 엑셀을 만듭니다.">
 <style>
 *{box-sizing:border-box}
 body{font:14px/1.5 "Malgun Gothic",system-ui,sans-serif;margin:0;background:#f4f6fa;color:#1d2330}
@@ -29,6 +30,8 @@ td.long{max-width:260px;overflow:hidden;text-overflow:ellipsis}
 #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1d2330;color:#fff;border-radius:8px;padding:8px 16px;display:none;max-width:80vw}
 a.dl{display:inline-block;margin:8px 14px 0 0;font-weight:700}
 .warn{color:#b00020;font-weight:700}
+dialog{border:0;border-radius:12px;padding:20px 22px;max-width:420px;white-space:pre-line;box-shadow:0 10px 40px #0005}dialog::backdrop{background:#0006}
+dialog div{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}#state{margin-top:8px}
 #sellerbox{border:2px solid #d0021b;background:#fff5f5}#sellerbox summary{color:#d0021b;font-size:16px}
 #seller{margin-top:8px;max-height:320px;overflow:auto}#seller td.why{white-space:normal;min-width:260px;font-weight:700}
 tr.seller td{background:#ffe3e3}tr.seller td:first-child{box-shadow:inset 5px 0 0 #d0021b}
@@ -43,6 +46,7 @@ tr.seller td{background:#ffe3e3}tr.seller td:first-child{box-shadow:inset 5px 0 
 <header><h1>교환·반품 접수 대시보드</h1>
 <label style="flex-direction:row;gap:6px;align-items:center">월 <select id="month"></select></label>
 <button id="excel">이 달 양식 엑셀 3개 만들기</button></header>
+<div id="state" class="warn"></div>
 <nav class="tabs" id="tabs"></nav>
 <div id="links"></div>
 <div class="tiles" id="tiles"></div>
@@ -63,10 +67,11 @@ tr.seller td{background:#ffe3e3}tr.seller td:first-child{box-shadow:inset 5px 0 
 <p style="margin:6px 0;font-size:12px">칸을 누르면 그 내용이 복사됩니다. <b>줄복사</b>는 접수내역 순서 그대로 복사해서 시트에 붙여넣을 수 있습니다.</p>
 <div class="wrap"><table id="list"></table></div></div>
 
-<div class="card"><b>백업</b> · 기록은 이 컴퓨터의 이 브라우저에만 저장됩니다. 하루 한 번 백업 파일을 받아 두세요.
+<div class="card"><b>백업</b> · <span id="where">기록은 이 컴퓨터의 이 브라우저에만 저장됩니다.</span> 하루 한 번 백업 파일을 받아 두세요.
 <p style="margin:8px 0 0"><button class="sub" id="backup">백업 파일 저장</button> <label class="sub" style="display:inline">백업에서 불러오기 <input type="file" id="restore" accept=".json"></label> <span id="last"></span></p></div>
 </main>
 <div id="toast"></div>
+<dialog id="dlg"><p id="dlgmsg"></p><div><button type="button" class="sub" id="no">취소</button><button type="button" id="yes">확인</button></div></dialog>
 <script>/*JSZIP*/</script>
 <script>/*CORE*/</script>
 <script>
@@ -90,13 +95,73 @@ let records = [], editing = null, filter = 'all', company = '', mallFilter = '';
 const NAMES = { '': '전체', '갓': '갓글로벌 주식회사', '엠티': '엠티스포츠', '피파': '피파스포츠', '미분류': '회사 미분류' };
 const COLOR = { '': '#1d2330', '갓': '#1f5eff', '엠티': '#0a8a5f', '피파': '#c2410c', '미분류': '#b00020' };
 const companyOf = r => { const to = route(r.mall); return to && COMPANIES.includes(to[0]) ? to[0] : '미분류'; };
-try { records = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { alert('저장된 기록을 읽지 못했습니다. 새로 저장하기 전에 백업 파일을 확인하세요.'); }
-const toast = m => { $('toast').textContent = m; $('toast').style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => { $('toast').style.display = 'none'; }, 2600); };
-function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(records)); }
-  catch (e) { alert('자동 저장에 실패했습니다. 지금 "백업 파일 저장"을 눌러 주세요.'); }
-  $('links').innerHTML = '';
+const hosted = !!(window.claude && window.claude.use);
+let db = null, downloads = null, ready = !hosted;
+const synced = new Map(), pending = new Map();
+const stable = r => JSON.stringify(Object.keys(r).sort().map(k => [k, r[k]]));
+function ask(message, onlyOk) {
+  return new Promise(done => {
+    $('dlgmsg').textContent = message; $('no').hidden = !!onlyOk;
+    const close = v => { $('dlg').close(); done(v); };
+    $('yes').onclick = () => close(true); $('no').onclick = () => close(false); $('dlg').oncancel = () => done(false);
+    $('dlg').showModal();
+  });
 }
+const tell = m => ask(m, true);
+if (!hosted) try { records = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { tell('저장된 기록을 읽지 못했습니다. 새로 저장하기 전에 백업 파일을 확인하세요.'); }
+const toast = m => { $('toast').textContent = m; $('toast').style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => { $('toast').style.display = 'none'; }, 2600); };
+
+let writing = false;
+async function flush() {
+  if (writing) return; writing = true;
+  try {
+    while (pending.size) {
+      const [id, rec] = pending.entries().next().value;
+      $('state').textContent = `저장 중… ${pending.size}건 남음`;
+      const doc = db.doc('records/' + id);
+      await (rec ? doc.set(rec) : doc.delete());
+      if (pending.get(id) === rec) { pending.delete(id); if (rec) synced.set(id, stable(rec)); else synced.delete(id); }
+    }
+    $('state').textContent = '';
+  } catch (e) {
+    $('state').textContent = `저장에 실패했습니다 (${e.code || e.message}). 창을 닫지 말고 "백업 파일 저장"을 눌러 주세요.`;
+  }
+  writing = false;
+}
+function save() {
+  $('links').innerHTML = '';
+  if (!hosted) {
+    try { localStorage.setItem(KEY, JSON.stringify(records)); }
+    catch (e) { tell('자동 저장에 실패했습니다. 지금 "백업 파일 저장"을 눌러 주세요.'); }
+    return;
+  }
+  const now = new Set();
+  for (const r of records) {
+    now.add(r.id);
+    const before = pending.get(r.id) ? stable(pending.get(r.id)) : synced.get(r.id);
+    if (before !== stable(r)) pending.set(r.id, { ...r });
+  }
+  for (const id of new Set([...synced.keys(), ...pending.keys()])) if (!now.has(id)) pending.set(id, null);
+  flush();
+}
+async function connect() {
+  $('where').textContent = '기록은 내 claude.ai 계정의 이 링크에 저장됩니다.';
+  $('state').textContent = '기록을 불러오는 중…';
+  downloads = await window.claude.use('downloads');
+  db = await window.claude.use('db');
+  if (!db) { $('state').textContent = '저장소에 연결하지 못했습니다. claude.ai에 로그인한 상태로 새로 고쳐 주세요.'; return; }
+  db.collection('records').onSnapshot(snap => {
+    synced.clear();
+    const map = new Map();
+    for (const d of snap.docs) { const r = { ...d.data(), id: d.id }; map.set(d.id, r); synced.set(d.id, stable(r)); }
+    for (const [id, r] of pending) if (r) map.set(id, { ...r }); else map.delete(id);
+    records = [...map.values()];
+    if (!snap.metadata.fromCache) { ready = true; if (!pending.size) $('state').textContent = ''; }
+    render();
+  }, e => { ready = false; $('state').textContent = `기록을 불러오지 못했습니다 (${e.code}).`; });
+}
+const loading = () => { if (ready) return false; toast('기록을 불러오는 중입니다. 잠시만 기다려 주세요.'); return true; };
+window.onbeforeunload = e => { if (pending.size) e.preventDefault(); };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 function isoDate(v) {
@@ -167,12 +232,13 @@ function resetForm() {
   $('title').textContent = '접수 등록'; $('save').textContent = '접수 저장'; $('cancel').hidden = true;
 }
 const sameItem = (a, b) => a.order && a.order === b.order && a.product === b.product && a.date === b.date;
-$('f').onsubmit = e => {
+$('f').onsubmit = async e => {
   e.preventDefault();
+  if (loading()) return;
   const r = Object.fromEntries([...SHEET, ...EXTRA].map(([k]) => [k, f()[k].value.trim()]));
   r.date = r.date || today();
   const old = records.find(x => x.id === editing);
-  if (!old && records.some(x => sameItem(x, r)) && !confirm('같은 날짜, 주문번호, 상품이 이미 있습니다. 그래도 저장할까요?')) return;
+  if (!old && records.some(x => sameItem(x, r)) && !await ask('같은 날짜, 주문번호, 상품이 이미 있습니다. 그래도 저장할까요?')) return;
   if (old) Object.assign(old, r); else records.push({ ...r, id: uid(), added: Date.now() });
   save(); resetForm(); $('month').value = monthOf(r);
   if (company && companyOf(r) !== company) company = companyOf(r);
@@ -197,6 +263,7 @@ function parseTsv(text) {
   return rows.filter(r => r.some(v => v.trim()));
 }
 $('import').onclick = () => {
+  if (loading()) return;
   let rows = parseTsv($('paste').value);
   if (!rows.length) return toast('붙여넣은 내용이 없습니다');
   let keys = SHEET.map(x => x[0]);
@@ -220,7 +287,7 @@ $('import').onclick = () => {
   $('paste').value = bad.map(c => c.map(v => /[\t\n"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v).join('\t')).join('\n');
   if (added) { $('month').value = ''; company = ''; mallFilter = ''; }
   render();
-  alert(`${added}건 추가${dup ? `, 이미 있는 ${dup}건 건너뜀` : ''}${bad.length ? `\n${bad.length}줄은 넣지 못해 입력칸에 남겼습니다 (날짜나 쇼핑몰이 없거나 주문번호가 1.6E+13 형태).` : ''}`);
+  tell(`${added}건 추가${dup ? `, 이미 있는 ${dup}건 건너뜀` : ''}${bad.length ? `\n${bad.length}줄은 넣지 못해 입력칸에 남겼습니다 (날짜나 쇼핑몰이 없거나 주문번호가 1.6E+13 형태).` : ''}`);
 };
 
 async function copy(text, label) {
@@ -231,11 +298,11 @@ async function copy(text, label) {
 const cellTsv = v => /[\t\n"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 const rowTsv = r => SHEET.map(([k]) => cellTsv(String(r[k] || ''))).join('\t');
 $('list').onclick = $('seller').onclick = e => {
-  const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+  const tr = e.target.closest('tr[data-id]'); if (!tr || (e.target.dataset.act !== 'row' && !e.target.dataset.k && loading())) return;
   const r = records.find(x => x.id === tr.dataset.id), { act, mark } = e.target.dataset, k = e.target.dataset.k;
   if (mark) { r[mark] = e.target.checked ? 'Y' : ''; save(); render(); }
   else if (act === 'row') copy(rowTsv(r), '한 줄을 복사했습니다');
-  else if (act === 'del') { if (confirm(`${r.name} ${r.order} 건을 삭제할까요?`)) { records = records.filter(x => x !== r); save(); if (editing === r.id) resetForm(); render(); } }
+  else if (act === 'del') ask(`${r.name} ${r.order} 건을 삭제할까요?`).then(ok => { if (!ok) return; records = records.filter(x => x.id !== r.id); save(); if (editing === r.id) resetForm(); render(); });
   else if (act === 'edit') {
     editing = r.id; [...SHEET, ...EXTRA].forEach(([key]) => {
       const el = f()[key], v = r[key] || '';
@@ -258,15 +325,26 @@ $('tabs').onclick = e => {
 $('bars').onclick = e => { const b = e.target.closest('[data-mall]'); if (b) { mallFilter = mallFilter === b.dataset.mall ? '' : b.dataset.mall; render(); } };
 $('q').oninput = render;
 
-function download(href, name) { const a = document.createElement('a'); a.href = href; a.download = name; document.body.append(a); a.click(); a.remove(); }
-$('backup').onclick = () => download(URL.createObjectURL(new Blob([JSON.stringify(records)], { type: 'application/json' })), `교환반품_백업_${today()}.json`);
+const blobs = new Map();
+async function deliver(name, blob) {
+  if (!hosted) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); return; }
+  if (!downloads) return tell('이 화면에서는 파일을 저장할 수 없습니다. claude.ai에 로그인해서 열어 주세요.');
+  try { await downloads.save({ filename: name, data: blob }); }
+  catch (e) { toast(`파일을 저장하지 않았습니다 (${e.code || e.message})`); }
+}
+$('links').onclick = e => { const a = e.target.closest('a.dl'); if (a) { e.preventDefault(); deliver(a.textContent.replace(/^⬇ | \(\d+건\)$/g, ''), blobs.get(a.getAttribute('href'))); } };
+$('backup').onclick = () => { if (!loading()) deliver(`교환반품_백업_${today()}.json`, new Blob([JSON.stringify(records)], { type: 'application/json' })); };
 $('restore').onchange = async () => {
+  if (loading()) return;
   try {
     const data = JSON.parse(await $('restore').files[0].text());
     if (!Array.isArray(data) || data.some(r => !r.id || typeof r.date !== 'string')) throw new Error();
     const have = new Set(records.map(r => r.id)), fresh = data.filter(r => !have.has(r.id));
-    records.push(...fresh); save(); $('month').value = ''; render(); alert(`${fresh.length}건을 불러왔습니다. 지금 있는 기록은 그대로입니다.`);
-  } catch (e) { alert('백업 파일이 아닙니다.'); }
+    const byId = new Map(data.map(r => [r.id, r]));
+    const changed = records.filter(r => byId.has(r.id) && stable(byId.get(r.id)) !== stable(r)).length;
+    if (changed && await ask(`내용이 다른 기록이 ${changed}건 있습니다. 백업 파일 내용으로 덮어쓸까요?`)) records = records.map(r => byId.get(r.id) || r);
+    records.push(...fresh); save(); $('month').value = ''; render(); tell(`${fresh.length}건을 불러왔습니다.`);
+  } catch (e) { tell('백업 파일이 아닙니다.'); }
   $('restore').value = '';
 };
 
@@ -284,7 +362,8 @@ function toForm(r, i) {
 $('excel').onclick = async () => {
   $('links').innerHTML = '';
   const month = $('month').value;
-  if (!month) return alert('위에서 월을 먼저 골라 주세요.');
+  if (loading()) return;
+  if (!month) return tell('위에서 월을 먼저 골라 주세요.');
   const wanted = company && company !== '미분류' ? [company] : COMPANIES;
   const recs = inPeriod().filter(r => !company || companyOf(r) === company).map(toForm), done = new Set(), out = new XMLSerializer();
   for (const co of wanted) {
@@ -301,7 +380,9 @@ $('excel').onclick = async () => {
     book.zip.file('xl/workbook.xml', wb);
     const name = `${month.replace('-', '')} ${co}_교환반품.xlsx`;
     const blob = await book.zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
-    $('links').insertAdjacentHTML('beforeend', `<a class="dl" href="${URL.createObjectURL(blob)}" download="${name}">⬇ ${name} (${n}건)</a>`);
+    const href = URL.createObjectURL(blob);
+    blobs.set(href, blob);
+    $('links').insertAdjacentHTML('beforeend', `<a class="dl" href="${href}" download="${name}">⬇ ${name} (${n}건)</a>`);
   }
   const missed = recs.filter(r => !done.has(r.id)), check = recs.filter(r => done.has(r.id) && r.check.length);
   const names = a => a.map(r => `${esc(r.mall)} ${esc(r.name)}`).join(', ');
@@ -311,5 +392,6 @@ $('excel').onclick = async () => {
 
 buildForm(); resetForm(); render();
 $('month').value = today().slice(0, 7); render();
+if (hosted) connect();
 </script>
 </html>
