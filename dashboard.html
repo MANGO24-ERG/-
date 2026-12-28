@@ -51,13 +51,17 @@ tr.seller td{background:#ffe3e3}tr.seller td:first-child{box-shadow:inset 5px 0 
 .tab{background:#fff;color:#1d2330;border:1px solid #c3cad6;padding:10px 18px;font-size:15px}
 .tab.on{background:var(--c);border-color:var(--c);color:#fff}.tab small{font-weight:400;margin-left:8px}
 .bars button{background:none;color:inherit;padding:0;text-align:left;font-weight:400}.bars button.on{font-weight:700;text-decoration:underline}
+#syncbox{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#retlinks{margin-left:auto;margin-right:17%;display:flex;gap:14px}
+#retlinks a{width:180px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:10px;color:#fff;font-weight:700;font-size:14px;text-decoration:none}
+@media(max-width:900px){#retlinks{margin-right:0}}
 </style>
 <main>
 <header><h1>교환·반품 접수 대시보드</h1>
 <label id="monthbox" style="flex-direction:row;gap:6px;align-items:center">월 <select id="month"></select></label>
 <button id="excel">이 달 양식 엑셀 3개 만들기</button></header>
 <div id="state" class="warn"></div>
-<div class="card" id="syncbox" hidden><button class="sub" id="syncnow">🔄 새로고침</button> <span id="syncmsg">새로고침을 누르면 구글 시트의 새 접수를 확인합니다.</span></div>
+<div class="card" id="syncbox" hidden><button class="sub" id="syncnow">🔄 새로고침</button> <span id="syncmsg">새로고침을 누르면 구글 시트의 새 접수를 확인합니다.</span><span id="retlinks"><!--LINKS--></span></div>
 <nav class="tabs" id="tabs"></nav>
 <div id="links"></div>
 <div class="tiles" id="tiles"></div>
