@@ -48,7 +48,7 @@ tr.seller td{background:#ffe3e3}tr.seller td:first-child{box-shadow:inset 5px 0 
 <label id="monthbox" style="flex-direction:row;gap:6px;align-items:center">월 <select id="month"></select></label>
 <button id="excel">이 달 양식 엑셀 3개 만들기</button></header>
 <div id="state" class="warn"></div>
-<div class="card" id="syncbox" hidden><button class="sub" id="syncnow">구글 시트에서 지금 가져오기</button> <span id="syncmsg"></span></div>
+<div class="card" id="syncbox" hidden><button class="sub" id="syncnow">🔄 새로고침</button> <span id="syncmsg">새로고침을 누르면 구글 시트의 새 접수를 확인합니다.</span></div>
 <nav class="tabs" id="tabs"></nav>
 <div id="links"></div>
 <div class="tiles" id="tiles"></div>
@@ -426,7 +426,7 @@ async function sync(manual) {
     const { added, filled } = merge(sheetRecords(data.values));
     if (records.map(stable).join() !== before) { const links = $('links').innerHTML; save(); if (!added && !filled) $('links').innerHTML = links; render(); }
     const now = new Date();
-    $('syncmsg').textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} 확인 · 새 접수 ${added}건${filled ? `, 빈 칸 채움 ${filled}건` : ''} (2분마다 자동 확인)`;
+    $('syncmsg').textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} 확인 · 새 접수 ${added}건${filled ? `, 빈 칸 채움 ${filled}건` : ''}`;
     if (added) toast(`시트에서 새 접수 ${added}건을 가져왔습니다`);
   } catch (e) {
     $('syncmsg').textContent = SYNC_ERRORS[e.code] || `시트를 가져오지 못했습니다 (${e.code || e.message})`;
@@ -437,8 +437,6 @@ async function connectSheet() {
   $('syncbox').hidden = false;
   mcp = await window.claude.use('mcp');
   sync();
-  setInterval(() => { if (!document.hidden) sync(); }, 120000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 }
 $('syncnow').onclick = () => sync(true);
 
