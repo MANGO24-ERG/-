@@ -29,6 +29,11 @@ td.long{max-width:260px;overflow:hidden;text-overflow:ellipsis}
 #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1d2330;color:#fff;border-radius:8px;padding:8px 16px;display:none;max-width:80vw}
 a.dl{display:inline-block;margin:8px 14px 0 0;font-weight:700}
 .warn{color:#b00020;font-weight:700}
+#sellerbox{border:2px solid #d0021b;background:#fff5f5}#sellerbox summary{color:#d0021b;font-size:16px}
+#seller{margin-top:8px;max-height:320px;overflow:auto}#seller td.why{white-space:normal;min-width:260px;font-weight:700}
+tr.seller td{background:#ffe3e3}tr.seller td:first-child{box-shadow:inset 5px 0 0 #d0021b}
+.badge{background:#d0021b;color:#fff;border-radius:5px;padding:1px 7px;font-size:12px;font-weight:700;margin-right:6px}
+.tile[data-f=seller]{border-color:#d0021b;background:#fff5f5;color:#d0021b}.tile[data-f=seller].on{border:3px solid #d0021b}
 .tabs{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 .tab{background:#fff;color:#1d2330;border:1px solid #c3cad6;padding:10px 18px;font-size:15px}
 .tab.on{background:var(--c);border-color:var(--c);color:#fff}.tab small{font-weight:400;margin-left:8px}
@@ -41,6 +46,7 @@ a.dl{display:inline-block;margin:8px 14px 0 0;font-weight:700}
 <nav class="tabs" id="tabs"></nav>
 <div id="links"></div>
 <div class="tiles" id="tiles"></div>
+<details class="card" id="sellerbox" open><summary id="sellertitle"></summary><div id="seller"></div></details>
 <details class="card" open><summary>쇼핑몰별 건수 (누르면 그 쇼핑몰만 보기)</summary><div class="bars" id="bars" style="margin-top:10px"></div></details>
 
 <details class="card" id="addbox" open><summary id="title">접수 등록</summary>
@@ -108,6 +114,7 @@ const monthOf = r => r.date.slice(0, 7);
 const inPeriod = () => records.filter(r => !$('month').value || monthOf(r) === $('month').value);
 const inCompany = () => inPeriod().filter(r => !company || companyOf(r) === company);
 const inMonth = () => inCompany().filter(r => !mallFilter || r.mall === mallFilter);
+const isSeller = r => r.fee === '판매자';
 const FILTERS = [['all', '접수', () => true], ['ret', '반품', r => !r.cs.includes('교환') && r.cs !== '심의'], ['exc', '교환', r => r.cs.includes('교환')],
   ['seller', '판매자 부담', r => r.fee === '판매자'], ['todo', '반품등록 안 됨', r => !r.registered], ['review', '심의', r => (r.cs + r.reason + r.memo).includes('심의')]];
 
@@ -131,10 +138,16 @@ function render() {
   $('bars').innerHTML = Object.entries(byMall).sort((a, b) => b[1] - a[1]).map(([m, n]) => `<button class="${mallFilter === m ? 'on' : ''}" data-mall="${esc(m)}">${esc(m)}</button><span><div class="bar" style="width:${n / max * 100}%;background:${COLOR[company] || COLOR['']}"></div></span><span>${n}건</span>`).join('') || '<span>기록 없음</span>';
   $('excel').textContent = company && company !== '미분류' ? `${NAMES[company]} 양식 엑셀 만들기` : '이 달 양식 엑셀 3개 만들기';
   $('malls').innerHTML = MALLS.filter(m => !company || company === '미분류' || companyOf({ mall: m }) === company).map(m => `<option>${m}`).join('');
+  const sellers = month.filter(isSeller).sort((a, b) => b.date.localeCompare(a.date) || b.added - a.added);
+  $('sellerbox').hidden = !sellers.length;
+  $('sellertitle').textContent = `⚠ 판매자 부담 ${sellers.length}건 (특이 건)`;
+  const SHOW = ['date', 'mall', 'name', 'product', 'order', 'cs', 'reason', 'memo'];
+  $('seller').innerHTML = `<table><tr>${SHOW.map(k => `<th>${LABEL[k]}</th>`).join('')}<th>반품등록</th></tr>${sellers.map(r =>
+    `<tr data-id="${r.id}">${SHOW.map(k => `<td data-k="${k}"${k === 'reason' || k === 'memo' ? ' class="why"' : ''}>${esc(r[k])}</td>`).join('')}<td><input type="checkbox" data-mark="registered" ${r.registered ? 'checked' : ''}></td></tr>`).join('')}</table>`;
   const rows = visible();
   $('count').textContent = `${rows.length}건`;
   $('list').innerHTML = `<tr><th></th><th>반품등록</th><th>검수</th>${COLS.map(k => `<th>${LABEL[k]}</th>`).join('')}<th>특이사항</th><th></th></tr>` + rows.map(r =>
-    `<tr data-id="${r.id}"><td><button class="sub" data-act="row">줄복사</button></td><td><input type="checkbox" data-mark="registered" ${r.registered ? 'checked' : ''}></td><td><input type="checkbox" data-mark="checked" ${r.checked ? 'checked' : ''}></td>${
+    `<tr data-id="${r.id}"${isSeller(r) ? ' class="seller"' : ''}><td>${isSeller(r) ? '<span class="badge">판매자</span>' : ''}<button class="sub" data-act="row">줄복사</button></td><td><input type="checkbox" data-mark="registered" ${r.registered ? 'checked' : ''}></td><td><input type="checkbox" data-mark="checked" ${r.checked ? 'checked' : ''}></td>${
       [...COLS, 'memo'].map(k => `<td data-k="${k}" title="${esc(r[k])}"${k === 'reason' || k === 'memo' || k === 'product' ? ' class="long"' : ''}>${esc(r[k])}</td>`).join('')
     }<td><button class="sub" data-act="edit">수정</button> <button class="sub" data-act="del">삭제</button></td></tr>`).join('');
 }
@@ -217,7 +230,7 @@ async function copy(text, label) {
 }
 const cellTsv = v => /[\t\n"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 const rowTsv = r => SHEET.map(([k]) => cellTsv(String(r[k] || ''))).join('\t');
-$('list').onclick = e => {
+$('list').onclick = $('seller').onclick = e => {
   const tr = e.target.closest('tr[data-id]'); if (!tr) return;
   const r = records.find(x => x.id === tr.dataset.id), { act, mark } = e.target.dataset, k = e.target.dataset.k;
   if (mark) { r[mark] = e.target.checked ? 'Y' : ''; save(); render(); }
