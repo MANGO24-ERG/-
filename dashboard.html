@@ -379,7 +379,7 @@ async function copy(text, label) {
   toast(label);
 }
 const cellTsv = v => /[\t\n"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
-const rowTsv = r => SHEET.map(([k]) => cellTsv(String(r[k] || ''))).join('\t');
+const rowTsv = r => SHEET.map(([k]) => cellTsv(String((k === 'date' && r.received) || r[k] || ''))).join('\t');
 $('list').onclick = $('seller').onclick = $('exch').onclick = $('pays').onclick = e => {
   const tr = e.target.closest('[data-id]'); if (!tr) return;
   if (e.target.dataset.copy) return copy(e.target.dataset.copy, `복사: ${e.target.dataset.copy.slice(0, 40)}`);
@@ -391,8 +391,9 @@ $('list').onclick = $('seller').onclick = $('exch').onclick = $('pays').onclick 
     if (loading()) return;
     const co = companyOf(r);
     if (co === '미분류') return tell(`"${r.mall}"은(는) 어느 회사인지 알 수 없는 쇼핑몰 이름입니다. "수정"에서 쇼핑몰 이름을 고친 뒤 옮겨 주세요.`);
-    r.moved = today(); save(); render(); toast(`${r.name} 건을 ${NAMES[co]} ${+r.date.slice(5, 7)}월로 옮겼습니다`);
-  } else if (act === 'back') { if (loading()) return; r.moved = ''; save(); render(); toast('접수 칸으로 되돌렸습니다'); }
+    // 회사 칸에는 옮긴 날짜로 올린다. 원래 접수일자는 received, 시트 중복 확인용 키는 src 에 남긴다
+    r.src = r.src || keyOf(r); r.received = r.received || r.date; r.date = r.moved = today(); save(); render(); toast(`${r.name} 건을 ${NAMES[co]} ${+r.date.slice(5, 7)}월로 옮겼습니다`);
+  } else if (act === 'back') { if (loading()) return; r.moved = ''; if (r.received) { r.date = r.received; r.received = ''; } save(); render(); toast('접수 칸으로 되돌렸습니다'); }
   else if (act === 'exdone' || act === 'excancel' || act === 'exundo') {
     if (loading()) return;
     if (act === 'excancel') { r.exState = '취소'; r.kind = '반품'; toast(`${r.name} 건은 교환취소되어 반품으로 바뀌었습니다`); }
