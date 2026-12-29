@@ -79,9 +79,12 @@ async function readSource(book, tabName) {
 }
 
 function route(mall) {
-  const m = mall.replace(/\s/g, '');
+  const m = mall.replace(/\s/g, '').replace(/^핖/, '피파');
   const co = COMPANIES.find(c => m.startsWith(c));
   if (co) return [co, tabKey(m.slice(co.length))];
+  // 무신사·FFM 은 표기가 조금 달라도 피파스포츠
+  if (m.includes('무신사')) return ['피파', '무신사'];
+  if (/^FFM/i.test(m)) return ['피파', 'FFM'];
   return NO_PREFIX[m] ? [NO_PREFIX[m][0], tabKey(NO_PREFIX[m][1])] : null;
 }
 
