@@ -59,6 +59,8 @@ tr.seller td{background:#ffe3e3}tr.seller td:first-child{box-shadow:inset 5px 0 
 #list tr.exok:not(.seller) td{background:#d9f5e6}#list tr.exok:not(.seller) td:first-child{box-shadow:inset 6px 0 0 #0a7d55}
 #list tr.exok .done{display:inline-block;font-size:14px;padding:4px 10px;margin:2px 0}
 .review{display:inline-block;background:#b45309;color:#fff;border-radius:6px;padding:1px 7px;font-size:12px;font-weight:700;white-space:nowrap}
+#list.co th,#list.co td{padding-left:5px;padding-right:5px}#list.co th{white-space:nowrap}#list.co td.who{max-width:120px;white-space:normal;overflow-wrap:anywhere}#list.co td select,#list.co td input[data-field]{font-size:12px}
+#list td.item{cursor:copy;min-width:130px;max-width:190px;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;line-height:1.35}
 </style>
 <main>
 <header><h1>교환·반품 접수 대시보드</h1>
@@ -266,6 +268,7 @@ function render() {
   if (document.activeElement && document.activeElement.matches('#list input[data-field]')) return;
   $('help').innerHTML = company ? '쇼핑몰·주문번호·수령자명은 누르면 복사됩니다. 나머지 칸은 여기서 바로 고칠 수 있고 엑셀에 반영됩니다. <b>줄복사</b>는 양식의 열 순서로 복사합니다.'
     : '칸을 누르면 그 내용이 복사됩니다. <b>줄복사</b>는 접수내역 순서 그대로 복사해서 시트에 붙여넣을 수 있습니다.';
+  $('list').classList.toggle('co', !!company);
   if (company) $('list').innerHTML = companyTable(rows); else
   $('list').innerHTML = `<tr><th></th><th>반품등록</th><th>검수</th>${COLS.map(k => `<th>${LABEL[k]}</th>`).join('')}<th>특이사항</th><th></th></tr>` + byDay(rows, COLS.length + 5, r =>
     `<tr data-id="${r.id}" class="${rowClass(r)}"><td>${isSeller(r) ? '<span class="badge">판매자</span>' : ''}${r.moved ? '<button class="sub" data-act="back">접수로 되돌리기</button>' : '<button data-act="move">확인 → 옮기기</button>'} <button class="sub" data-act="row">줄복사</button></td><td><input type="checkbox" data-mark="registered" ${isReg(r) ? 'checked' : ''}></td><td><input type="checkbox" data-mark="checked" ${r.checked ? 'checked' : ''}></td>${
@@ -285,12 +288,13 @@ function byDay(rows, span, line) {
   return rows.map((r, i) => (i && rows[i - 1].date === r.date ? '' : `<tr class="day"><td colspan="${span}">📅 ${esc(dayLabel(r.date))} · ${count[r.date]}건</td></tr>`) + line(r)).join('');
 }
 function companyTable(rows) {
-  const copyCell = v => `<td data-copy="${esc(v)}" style="cursor:copy">${esc(v)}</td>`;
+  const copyCell = (v, c = '') => `<td class="${c}" data-copy="${esc(v)}" style="cursor:copy">${esc(v)}</td>`;
   const pick = (field, value) => `<td><select data-field="${field}">${[...new Set([...OPTIONS[field].filter(Boolean), value])].map(o => `<option${o === value ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></td>`;
   const write = (field, value, size) => `<td><input data-field="${field}" value="${esc(value)}" size="${size}"></td>`;
-  return `<tr>${FORM_HEAD.map(h => `<th>${h}</th>`).join('')}<th>반품등록</th><th>교환 처리</th><th></th></tr>` + byDay(rows, FORM_HEAD.length + 3, r => {
+  // 상품명은 화면에서만 보여 주고 양식 엑셀·줄복사 열 순서는 그대로 둔다
+  return `<tr>${FORM_HEAD.map(h => `<th>${h}</th>${h === '수령자명' ? '<th>상품명</th>' : ''}`).join('')}<th>반품등록</th><th>교환 처리</th><th></th></tr>` + byDay(rows, FORM_HEAD.length + 4, r => {
     const x = toForm(r, 0);
-    return `<tr data-id="${r.id}" class="${rowClass(r)}">${copyCell(r.mall)}${copyCell(r.order)}${r.cs === '심의' ? `<td data-copy="${esc(r.name)}" style="cursor:copy">${esc(r.name)} <span class="review">심의${r.result ? ' · ' + esc(r.result) : ''}</span></td>` : copyCell(r.name)}${pick('kind', x.kind)}${pick('fault', x.fault)}${pick('pay', x.pay)}${write('paidOn', x.paidOn, 6)}${write('note', x.note, 11)}<td><select class="reg ${isReg(r) ? 'yes' : 'no'}" data-field="registered"><option value="Y"${isReg(r) ? ' selected' : ''}>YES</option><option value="N"${isReg(r) ? '' : ' selected'}>NO</option></select></td><td>${x.kind === '교환' || r.exState ? exButtons(r) : ''}</td><td><button class="sub" data-act="row">줄복사</button> <button class="sub" data-act="back">접수로 되돌리기</button> <button class="sub" data-act="edit">수정</button> <button class="sub" data-act="del">삭제</button></td></tr>`;
+    return `<tr data-id="${r.id}" class="${rowClass(r)}">${copyCell(r.mall)}${copyCell(r.order)}${r.cs === '심의' ? `<td class="who" data-copy="${esc(r.name)}" style="cursor:copy">${esc(r.name)} <span class="review">심의${r.result ? ' · ' + esc(r.result) : ''}</span></td>`  : copyCell(r.name, 'who')}<td class="item" data-copy="${esc(r.product)}">${esc(r.product)}</td>${pick('kind', x.kind)}${pick('fault', x.fault)}${pick('pay', x.pay)}${write('paidOn', x.paidOn, 4)}${write('note', x.note, 9)}<td><select class="reg ${isReg(r) ? 'yes' : 'no'}" data-field="registered"><option value="Y"${isReg(r) ? ' selected' : ''}>YES</option><option value="N"${isReg(r) ? '' : ' selected'}>NO</option></select></td><td>${x.kind === '교환' || r.exState ? exButtons(r) : ''}</td><td><button class="sub" data-act="row">줄복사</button> <button class="sub" data-act="back">접수로 되돌리기</button> <button class="sub" data-act="edit">수정</button> <button class="sub" data-act="del">삭제</button></td></tr>`;
   });
 }
 /** 회사 양식의 열 순서 (엠티·피파는 상품주문번호 열이 있다) */
